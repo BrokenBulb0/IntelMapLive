@@ -1,48 +1,85 @@
-# IntelLive Pro 🌍
+# IntelMap Live
 
-by Br0kenBulb https://github.com/BrokenBulb0
+An English-language world news desk with an interactive Earth, a chronological wire, credited media and links to original publications. The map represents the coverage area of an item. UTC timestamps distinguish publication from a source-supplied update. The site serves its own geography, styles and JavaScript.
 
-**IntelLive Pro** es un sistema de **monitoreo geoestratégico en tiempo real** con integración de **Telegram** y visualización 3D interactiva con **PyDeck + Streamlit**.  
-Permite recopilar, procesar y visualizar reportes multimedia geolocalizados desde múltiples canales de Telegram.
+## Start on your machine
 
----
+Use Python 3.10 or newer from the project directory.
 
-## Características Principales
-- **Monitoreo en tiempo real** de fuentes de Telegram
-- **Geolocalización automática** de reportes (NER + reglas + embeddings)
-- **Visualización 3D interactiva** con PyDeck/Mapbox
-- Gestión integrada de **imágenes, videos y audio**
-- **Búsqueda avanzada** y filtrado temporal
-- **Scroll inteligente** a reportes seleccionados
-- IA local opcional (spaCy + sentence-transformers) para desambiguación
+```sh
+python3 newsroom.py serve
+```
 
----
+Open **http://127.0.0.1:8765/**. The server opens with the bundled snapshot, checks its sources at startup and checks again every 15 minutes. Change the port with `--port 8874` or the interval in seconds with `--interval 300`. The newsroom requires only the Python standard library and an internet connection for updates. Some Python builds use the system curl executable for certificate verification.
 
-## Requisitos
-- **Python 3.10+**
-- **Cuenta de Telegram** con API ID / API HASH  
-  [Crear app en my.telegram.org](https://my.telegram.org/apps)
-- **Mapbox API Key** (opcional, para estilos de mapa mejorados)
-- Dependencias Python (se instalan con `requirements.txt`)
+Drag the globe to rotate. Use its zoom and reset controls, or focus it and use the arrow keys. Select a cluster or open a report from the wire. Follow countries, regions, topics and sectors in the browser's watchlist. Returning readers can see which matching reports the desk first received since their last visit. The Media filter finds items with attachments. Presentation mode makes the globe and wire easier to show on a stream or projector. Pause freezes automatic updates in that tab.
 
----
+Turn on **Earthquakes** below the globe to explore the past seven days of USGS magnitude 4.5+ earthquakes. Teal diamonds locate epicenters. Amber circles represent the broad areas covered by news publications. Open a diamond or a catalogue entry for the event time, magnitude, depth, revision time and original bulletin. A story can link to the event with its USGS event page in `primary_url`. Multiple stories citing one primary URL share a group and keep their individual links. [USGS catalogue format](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php)
 
-## Instalación
+## Publish on your host
 
-```bash
-# 1. Clonar el repositorio
-git clone https://github.com/BrokenBulb0/IntelLive-Pro.git
-cd IntelLive-Pro
+**Python hosting.** Run the server as a persistent service behind your existing HTTPS reverse proxy. Use `python3 newsroom.py serve --host 127.0.0.1 --port 8765` on the same machine as the proxy. If your hosting platform routes requests to a container or requires an externally bound port, use `--host 0.0.0.0` with its assigned port. The server exposes only `web/`. Give the service write access to the application lock file and `web/data/`.
 
-# 2. Crear y activar entorno virtual
-python3 -m venv venv
-source venv/bin/activate   # en Linux/macOS
-venv\Scripts\activate      # en Windows
+**Static hosting.** Set the document root to `web/` or upload its contents. Run `python3 newsroom.py refresh` periodically on a machine with Python. Sync both `web/data/feed.json` and `web/data/earthquakes.json` when they change. A partial refresh can produce usable files and return exit status 1. Deploy each as an atomic replacement so readers see the status of each source. Without a scheduled refresh, the uploaded edition stays at its displayed check time.
 
-# 3. Instalar dependencias
-pip install -r requirements.txt
+**Docker.** The optional image contains the public web assets, source updater and group desk. It runs as an unprivileged user.
 
-# 4. Descargar modelo de spaCy
-python -m spacy download en_core_web_sm
-# (opcional, mejor precisión)
-python -m spacy download en_core_web_trf
+```sh
+docker build -t intelmap-live .
+docker run -d --name intelmap --restart unless-stopped \
+  -p 127.0.0.1:8765:8765 \
+  -v intelmap-data:/srv/intelmap/web/data \
+  -v intelmap-editorial:/srv/intelmap/.intelmap \
+  intelmap-live
+```
+
+Back up the private `.intelmap/` directory, `editorial/posts.json`, and the public snapshot. Keep credential settings in the hosting system's secret store. The globe is bundled and works without a map account, key, CDN, or tile service.
+
+## Sources and editorial submissions
+
+Automatic website feeds are configured in `newsroom.py` under `SOURCES`. The live source directory shows each publisher, links to its website and reports the result of its last check. Each source contributes a bounded set of recent items. When a source becomes unavailable, the feed retains its last successful reports. The desk is a rolling news window. Saved links to older items can eventually age out.
+
+Regional news comes directly from publisher feeds, including Global Voices in Latin America and West Asia and North Africa. Central banks, statistics offices and research organizations supply their own releases. All automatic sources and the USGS layer work when the newsroom runs on a local computer with internet access. The group desk below is optional.
+
+The three Telegram sources are **Middle East Spectator**, **GeoPWatch** and **Slavyangrad**. Readers can open their public channels immediately. For individual posts the desk accepts editor-written English copy and a canonical public post link. Readers choose when to load the original Telegram embed. Primary publications can be linked directly even when discovered through Telegram. Reuters coverage can be referenced with a link and your own original editorial copy. Its text, photos and videos are licensed separately. [Telegram Post Widget](https://core.telegram.org/widgets/post) · [Telegram content terms](https://telegram.org/tos/content-licensing) · [Reuters licensing](https://reutersagency.com/license-reuters-content/)
+
+### Use your existing private Telegram group
+
+1. Create a dedicated bot with **@BotFather** and add it to your existing private editorial group. Ordinary group membership is sufficient for commands explicitly addressed to the bot. Set its token locally as `TELEGRAM_BOT_TOKEN`. Use the bot with one polling process.
+2. Run `python3 telegram_desk.py identify`, then send `/deskid@YourBotName` in that group. The command prints the numeric IDs locally. Set them as `TELEGRAM_EDITOR_CHAT_ID` and `TELEGRAM_EDITOR_USER_ID` in the worker's environment.
+3. Start `python3 telegram_desk.py listen` alongside the newsroom. On Docker run a second container from the same image with the same private editorial volume, those three environment variables and command `python telegram_desk.py listen`.
+4. Forward a public post normally from one of the three channels. In the group, **reply to that forward** with `/publish@YourBotName REGION | TOPIC | Your English headline | Your English summary`. Telegram must retain the original channel attribution. An existing attributed forward also works.
+5. The desk verifies the editor, group and origin, then saves the link and the editor's text. At the next refresh it appears in the public feed. To publish immediately, run `python3 newsroom.py refresh`. Repeating the command for the same original link updates that item. The console records accepted and rejected submissions.
+
+For a region use a key in `JURISDICTIONS`, such as `MENA`, `EUROPE` or `GLOBAL`. Topics include `Economy`, `Policy`, `Society`, `Science`, `Environment` and `World`. The bot reads the new command and its referenced channel origin. It does not require your personal Telegram session. Telegram keeps undelivered bot updates for a limited period, so leave the worker running for regular use. [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
+
+### Import a publisher record
+
+`editorial/posts.json` is the site-managed batch. It includes a NASA report with a photograph and its credit. For a single reviewed record in the same format, run `python3 telegram_desk.py import record.json`. Imports and group commands share an atomic private inbox with room for the latest 100 records. For an update, reuse the same canonical source URL. A media entry includes its HTTPS URL, type, description, credit and licensing URL. Set `media_authorized` for material you can publish. The original remains accessible from the report.
+
+### Translate publisher-supplied articles
+
+The optional editor tool runs OPUS-MT locally on a CPU using Node.js 20 or later. Set up its locked dependencies once:
+
+```sh
+cd tools/translation
+npm ci
+cd ../..
+```
+
+Prepare one publisher draft with `kind: "publisher"`, `source_name`, the direct HTTPS publication `url`, its ISO-8601 `published_at`, `jurisdiction`, `topic`, `original_language` (`ar`, `zh` or `ru`), `original_title`, and `original_summary`. Set `translation_authorized: true` when the supplied material is cleared for translation and commercial publication.
+
+```sh
+node tools/translation/translate.mjs publisher-draft.json > translated-draft.json
+# Review the translation, especially names, amounts and dates, before import.
+python3 telegram_desk.py import translated-draft.json
+python3 newsroom.py refresh
+```
+
+On first use, the tool downloads the selected free model. Inference runs locally. Set `INTELMAP_MODEL_CACHE` to a persistent model directory if desired. After the model is cached, `INTELMAP_TRANSLATION_OFFLINE=1` disables model downloads. The public report identifies the translation and retains the original text. [Arabic OPUS-MT](https://huggingface.co/Helsinki-NLP/opus-mt-ar-en) · [Chinese OPUS-MT](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en) · [Russian OPUS-MT](https://huggingface.co/Helsinki-NLP/opus-mt-ru-en) · [Transformers.js](https://github.com/huggingface/transformers.js)
+
+## Verification and project history
+
+Run `python3 -m unittest discover -s tests` for offline tests. Run `python3 newsroom.py refresh` to check current publisher availability. The original Streamlit dashboard (`app.py`) and Telethon collector (`telegram_listener.py`) remain in the source repository for existing local installations. The public newsroom runs independently of that stack, its SQLite database and its sessions. Cartographic assets and third-party notices are in [the globe credits](web/assets/CREDITS.md).
+
+Original project by [Br0kenBulb](https://github.com/BrokenBulb0).

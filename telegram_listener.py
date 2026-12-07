@@ -346,6 +346,7 @@ def try_insert_message(text: str, media_paths: List[str], src: str, mid: int, ms
                       (text, ",".join(media_paths), str(src), int(mid), content_hash))
         conn.commit(); return c.lastrowid
     except sqlite3.IntegrityError:
+        conn.rollback()
         return None
 
 def insert_locations(message_id: int, locs):
@@ -357,56 +358,16 @@ def insert_locations(message_id: int, locs):
                    float(radius_km) if radius_km else None, admin_kind, admin_code))
     conn.commit()
 
-# ===== Forward/Copy
-async def forward_message(msg: Message): await client.forward_messages(MONITOR_GROUP, msg)
-async def forward_messages_bulk(msgs: List[Message]): await client.forward_messages(MONITOR_GROUP, msgs)
+# Legacy forwarding uses Telegram's native operation and honors source restrictions.
+forward_live = False
 
-async def copy_text(msg: Message)->bool:
-    t=(msg.message or "").strip(); 
-    if not t: return False
-    await client.send_message(MONITOR_GROUP, t); return True
 
-async def copy_media(msg: Message)->bool:
-    if not (msg.media or msg.photo or msg.document or msg.video or msg.audio or msg.voice): return False
-    cap=(msg.message or "").strip() or None
+async def forward_native(messages):
     try:
-        data=await client.download_media(msg, file=bytes)
-        if not data: return False
-        await client.send_file(MONITOR_GROUP, data, caption=cap); return True
-    except FloodWaitError as e:
-        await asyncio.sleep(e.seconds+1); return await copy_media(msg)
-    except Exception as e:
-        logger.error(f"copy_media error: {e}"); return False
+        await client.forward_messages(MONITOR_GROUP, messages)
+    except RPCError as error:
+        logger.warning("Forward declined by Telegram: %s", type(error).__name__)
 
-async def copy_album(msgs: List[Message])->bool:
-    files=[]; caps=[]
-    try:
-        for m in msgs:
-            d=await client.download_media(m, file=bytes)
-            if d: files.append(d)
-            cap=(m.message or "").strip()
-            if cap: caps.append(cap)
-        if not files: return False
-        await client.send_file(MONITOR_GROUP, files, caption=("\n\n".join(caps) if caps else None), album=True)
-        return True
-    except FloodWaitError as e:
-        await asyncio.sleep(e.seconds+1); return await copy_album(msgs)
-    except Exception as e:
-        logger.error(f"copy_album error: {e}"); return False
-
-async def forward_or_copy_single(msg: Message, do_forward=True):
-    if not do_forward: return
-    try: await forward_message(msg); return
-    except Exception: pass
-    if await copy_media(msg): return
-    if await copy_text(msg): return
-
-async def forward_or_copy_album(msgs: List[Message], do_forward=True):
-    if not do_forward: return
-    try: await forward_messages_bulk(msgs); return
-    except Exception: pass
-    if await copy_album(msgs): return
-    for m in msgs: await forward_or_copy_single(m, True)
 
 # ===== Core
 async def process_locations(msg: Message):
@@ -450,7 +411,7 @@ async def handle_single_message(msg: Message, do_forward=True):
                 if r and r[0] is not None and r[1] is not None:
                     update_channel_context(str(msg.chat_id), float(r[0]), float(r[1]), r[2] or "")
             except Exception: pass
-            if do_forward: await forward_or_copy_single(msg)
+            if do_forward: await forward_native(msg)
     except FloodWaitError as e:
         await asyncio.sleep(e.seconds+1)
     except Exception as e:
@@ -475,17 +436,19 @@ async def handle_album_messages(msgs: List[Message], chat_id: int, do_forward=Tr
                 if r and r[0] is not None and r[1] is not None:
                     update_channel_context(str(chat_id), float(r[0]), float(r[1]), r[2] or "")
             except Exception: pass
-            if do_forward: await forward_or_copy_album(msgs)
+            if do_forward: await forward_native(msgs)
     except FloodWaitError as e:
         await asyncio.sleep(e.seconds+1); await handle_album_messages(msgs, chat_id, do_forward)
     except Exception as e:
         logger.error(f"handle_album_messages error: {e}")
 
 @client.on(events.NewMessage(chats=CHANNELS))
-async def on_new_message(event): await handle_single_message(event.message, True)
+async def on_new_message(event):
+    if not event.message.grouped_id:
+        await handle_single_message(event.message, forward_live)
 
 @client.on(events.Album(chats=CHANNELS))
-async def on_new_album(event): await handle_album_messages(event.messages, event.chat_id, True)
+async def on_new_album(event): await handle_album_messages(event.messages, event.chat_id, forward_live)
 
 async def backfill_channels(days: int, do_forward: bool):
     since_dt = datetime.now(timezone.utc) - timedelta(days=days)
@@ -510,6 +473,12 @@ async def backfill_channels(days: int, do_forward: bool):
             if group: await handle_album_messages(group, group[0].chat_id, do_forward)
 
 async def run(args):
+    global forward_live
+    if not CHANNELS:
+        raise SystemExit("Set INTELMAP_LEGACY_CHANNELS to use the legacy listener.")
+    if not args.no_forward and not MONITOR_GROUP:
+        raise SystemExit("Set INTELMAP_LEGACY_GROUP or start with --no-forward.")
+    forward_live = not args.no_forward
     await client.start(); logger.info("Conectado a Telegram")
     if args.backfill_days is not None:
         await backfill_channels(args.backfill_days, do_forward=(not args.no_forward))

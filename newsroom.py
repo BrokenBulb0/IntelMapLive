@@ -1,0 +1,466 @@
+"""Maintain and serve the public newsroom, independently of the legacy listener."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from functools import partial
+import hashlib
+from html.parser import HTMLParser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import ssl
+import subprocess
+import tempfile
+import threading
+from urllib.error import URLError
+from urllib.parse import urlsplit, urlunsplit
+from urllib.request import Request, urlopen
+import xml.etree.ElementTree as ET
+from earthquakes import earthquake_snapshot
+
+ROOT = Path(__file__).resolve().parent
+WEB = ROOT / "web"
+FEED = WEB / "data/feed.json"
+EDITORIAL = ROOT / "editorial/posts.json"
+MAX_BYTES = 2_000_000
+PER_SOURCE = 8
+USER_AGENT = "IntelMapLive-Newsroom/1.0 (public news feed reader)"
+LOG = logging.getLogger("newsroom")
+
+# These markers indicate the jurisdiction of a publication, never an incident location.
+JURISDICTIONS = {
+    "US": ("United States", "North America", 39, -99),
+    "CA": ("Canada", "North America", 58, -103),
+    "GB": ("United Kingdom", "Europe", 55, -3),
+    "EU": ("Euro area", "Europe", 50, 10),
+    "AU": ("Australia", "Oceania", -25, 134),
+    "FJ": ("Fiji", "Oceania", -18, 178),
+    "JP": ("Japan", "Asia", 37, 138),
+    "IN": ("India", "Asia", 22, 79),
+    "CN": ("China", "Asia", 35, 104),
+    "BR": ("Brazil", "South America", -10, -52),
+    "ZA": ("South Africa", "Africa", -29, 25),
+    "LATAM": ("Latin America", "Latin America", -10, -67),
+    "MENA": ("Middle East and North Africa", "Middle East and North Africa", 30, 35),
+    "EUROPE": ("Europe", "Europe", 54, 16),
+    "GLOBAL": ("Global", "Global", None, None),
+}
+
+@dataclass(frozen=True)
+class Source:
+    id: str
+    name: str
+    feed: str
+    url: str
+    jurisdiction: str
+    topic: str
+    hosts: tuple
+    kind: str = "official"
+
+
+SOURCES = (
+    Source("fed", "Federal Reserve", "https://www.federalreserve.gov/feeds/press_monetary.xml",
+           "https://www.federalreserve.gov/monetarypolicy.htm", "US", "Policy", ("www.federalreserve.gov",)),
+    Source("ecb", "European Central Bank", "https://www.ecb.europa.eu/rss/statpress.html",
+           "https://www.ecb.europa.eu/press/stats/html/index.en.html", "EU", "Economy", ("www.ecb.europa.eu",)),
+    Source("statcan", "Statistics Canada", "https://www150.statcan.gc.ca/n1/rss/dai-quo/36-eng.atom",
+           "https://www.statcan.gc.ca/en/sc/rss", "CA", "Economy", ("www.statcan.gc.ca", "www150.statcan.gc.ca")),
+    Source("ons", "Office for National Statistics",
+           "https://www.ons.gov.uk/releasecalendar?release-type=type-published&sort=date-newest&rss=",
+           "https://www.ons.gov.uk/releasecalendar?release-type=type-published", "GB", "Society", ("www.ons.gov.uk",)),
+    Source("rba", "Reserve Bank of Australia", "https://www.rba.gov.au/rss/rss-cb-media-releases.xml",
+           "https://www.rba.gov.au/media-releases/", "AU", "Policy", ("www.rba.gov.au",)),
+    Source("boj", "Bank of Japan", "https://www.boj.or.jp/en/rss/whatsnew.xml",
+           "https://www.boj.or.jp/en/whatsnew/", "JP", "Economy", ("www.boj.or.jp",)),
+    Source("pesquisa-fapesp", "Pesquisa FAPESP", "https://revistapesquisa.fapesp.br/en/feed/",
+           "https://revistapesquisa.fapesp.br/en/", "BR", "Science", ("revistapesquisa.fapesp.br",), "publisher"),
+    Source("nrf-za", "National Research Foundation of South Africa", "https://www.nrf.ac.za/feed/",
+           "https://www.nrf.ac.za/", "ZA", "Science", ("www.nrf.ac.za",)),
+    Source("erf-forum", "Economic Research Forum · The Forum", "https://theforum.erf.org.eg/feed/",
+           "https://theforum.erf.org.eg/", "MENA", "Economy", ("theforum.erf.org.eg",), "publisher"),
+    Source("rbf", "Reserve Bank of Fiji", "https://www.rbf.gov.fj/feed/",
+           "https://www.rbf.gov.fj/", "FJ", "Economy", ("www.rbf.gov.fj",)),
+    Source("gv-latam", "Global Voices · Latin America", "https://globalvoices.org/-/world/latin-america/feed/",
+           "https://globalvoices.org/-/world/latin-america/", "LATAM", "World", ("globalvoices.org",), "publisher"),
+    Source("gv-mena", "Global Voices · West Asia & North Africa",
+           "https://globalvoices.org/-/world/middle-east-north-africa/feed/",
+           "https://globalvoices.org/-/world/middle-east-north-africa/", "MENA", "World",
+           ("globalvoices.org",), "publisher"),
+)
+CHANNELS = {"Middle_East_Spectator": "Middle East Spectator", "GeoPWatch": "GeoPWatch", "Slavyangrad": "Slavyangrad"}
+TOPICS = {"Economy", "Policy", "Society", "Science", "Environment", "World"}
+
+
+def utc_string(value):
+    return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def parse_date(text):
+    try:
+        stamp = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError:
+        stamp = parsedate_to_datetime(text)
+    if stamp is None or stamp.tzinfo is None:
+        raise ValueError("Publication time needs a timezone")
+    return utc_string(stamp)
+
+
+def download(url):
+    request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/atom+xml, application/rss+xml, application/xml, application/geo+json, application/json, */*;q=0.5"})
+    try:
+        with urlopen(request, timeout=15) as reply:
+            if urlsplit(reply.geturl()).scheme != "https":
+                raise ValueError("Insecure feed redirect")
+            data = reply.read(MAX_BYTES + 1)
+    except URLError as error:
+        if not isinstance(error.reason, ssl.SSLCertVerificationError):
+            raise
+        # Some Python distributions lack system CAs. curl still verifies the peer.
+        result = subprocess.run(["curl", "--disable", "--fail", "--silent", "--show-error", "--location",
+                                 "--proto", "=https", "--proto-redir", "=https", "--max-time", "20",
+                                 "--max-filesize", str(MAX_BYTES), "--user-agent", USER_AGENT, url],
+                                capture_output=True, check=True, timeout=25)
+        data = result.stdout
+    if len(data) > MAX_BYTES:
+        raise ValueError("Feed exceeds size limit")
+    return data
+
+
+class PlainText(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def element_text(node, key):
+    child = node.find("{*}" + key)
+    if child is None:
+        return ""
+    parser = PlainText()
+    parser.feed(" ".join(child.itertext()))
+    parser.close()
+    return " ".join(" ".join(parser.parts).split())
+
+
+def public_url(value):
+    if not isinstance(value, str) or not value or re.search(r"[\s\\\x00-\x1f]", value):
+        raise ValueError("Expected HTTPS URL")
+    parts = urlsplit(value)
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.port not in (None, 443):
+        raise ValueError("Expected public HTTPS URL")
+    return urlunsplit(("https", parts.netloc.lower(), parts.path, parts.query, ""))
+
+
+def story(url, source_id, source_name, kind, title, summary, published_at, jurisdiction, topic, time_basis="published"):
+    label, region, lat, lon = JURISDICTIONS[jurisdiction]
+    return {"id": hashlib.sha256(url.encode()).hexdigest()[:20], "title": title, "summary": summary,
+            "url": url, "published_at": published_at, "time_basis": time_basis, "source_id": source_id,
+            "source_name": source_name, "kind": kind, "topic": topic, "region": region, "location_label": label,
+            "country_code": jurisdiction if len(jurisdiction) == 2 and jurisdiction != "EU" else None,
+            "latitude": lat, "longitude": lon, "language": "en", "translated": False, "media": []}
+
+
+# Literal industry terms keep the filter tied to the published headline and summary.
+SECTOR_PATTERNS = {
+    "Finance": r"\b(bank(s|ing)?|monetary|inflation|interest rates?|financial)\b",
+    "Energy": r"\b(energy|electricity|crude oil|natural gas|petroleum)\b",
+    "Agriculture": r"\b(agricultur\w*|farming|crops?|livestock)\b",
+    "Technology": r"\b(semiconductors?|software|computing|artificial intelligence)\b",
+    "Transport": r"\b(transport(ation)?|shipping|railways?|aviation|airlines?)\b",
+    "Health": r"\b(health(care)?|medical|hospitals?|pharmaceuticals?)\b",
+    "Construction": r"\b(construction|housing|real estate)\b",
+}
+
+
+def read_official(source, checked_at):
+    root = ET.fromstring(download(source.feed))
+    records = {}
+    for node in list(root.iterfind(".//{*}item")) + list(root.iterfind(".//{*}entry")):
+        title = element_text(node, "title")
+        link = node.find("{*}link")
+        if link is None or not title:
+            continue
+        date = element_text(node, "pubDate") or element_text(node, "published") or element_text(node, "date")
+        time_basis = "published" if date else "source_updated"
+        try:
+            url = link.get("href") or (link.text or "").strip()
+            # The Bank of Japan publishes HTTP article links for its HTTPS website.
+            if source.id == "boj" and url.startswith("http://www.boj.or.jp/"):
+                url = "https://" + url.removeprefix("http://")
+            url = public_url(url)
+            published = parse_date(date or element_text(node, "updated"))
+            if urlsplit(url).hostname not in source.hosts or published > checked_at:
+                continue
+        except (ValueError, TypeError, OverflowError):
+            continue
+        # Independent publications contribute headline references to their own articles.
+        summary = ""
+        if source.kind == "official":
+            summary = element_text(node, "description") or element_text(node, "summary")
+        if summary.casefold() == title.casefold():
+            summary = ""
+        entry = story(url, source.id, source.name, source.kind, title, summary, published,
+                      source.jurisdiction, source.topic, time_basis)
+        if url not in records or published > records[url]["published_at"]:
+            records[url] = entry
+    if not records:
+        raise ValueError("No dated reports on publisher domains")
+    return sorted(records.values(), key=lambda r: (r["published_at"], r["id"]), reverse=True)[:PER_SOURCE]
+
+
+def required_text(record, key, limit):
+    value = record.get(key)
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise ValueError(f"Missing or invalid {key}")
+    return value.strip()
+
+
+def editorial_story(record):
+    if not isinstance(record, dict):
+        raise ValueError("Expected an editorial post object")
+    url = public_url(record.get("url"))
+    parts = urlsplit(url)
+    kind = record.get("kind")
+    jurisdiction = record.get("jurisdiction")
+    topic = record.get("topic")
+    if jurisdiction not in JURISDICTIONS or topic not in TOPICS or record.get("language") != "en":
+        raise ValueError("Invalid jurisdiction, topic or English publication language")
+    description = {}
+    if kind == "telegram":
+        handle, _, post = parts.path.strip("/").partition("/")
+        handles = {key.lower(): key for key in CHANNELS}
+        handle = handles.get(handle.lower())
+        if parts.hostname != "t.me" or not handle or not re.fullmatch(r"[1-9]\d*", post) or parts.query:
+            raise ValueError("Expected an approved public Telegram post")
+        if any(key in record for key in ("media", "original_title", "original_summary", "original_language", "translated")):
+            raise ValueError("Telegram entries accept original editorial text and official post links")
+        url = f"https://t.me/{handle}/{post}"
+        name = CHANNELS[handle]
+        source_id = "tg-" + handle.lower()
+        description["embed_url"] = url
+    elif kind == "publisher":
+        domains = ("t.me", "telegram.me", "telegram.org", "telegram.dog", "telegra.ph")
+        if any(parts.hostname == host or parts.hostname.endswith("." + host) for host in domains):
+            raise ValueError("Publisher submissions require a direct publisher source")
+        name = required_text(record, "source_name", 100)
+        source_id = "publisher-" + hashlib.sha256(parts.hostname.encode()).hexdigest()[:10]
+        if record.get("translated"):
+            if record.get("translated") is not True or record.get("translation_authorized") is not True:
+                raise ValueError("Translated publisher text requires translation rights")
+            language = required_text(record, "original_language", 40)
+            description.update(translated=True, original_language=language,
+                               original_title=required_text(record, "original_title", 500),
+                               original_summary=required_text(record, "original_summary", 5000))
+        media = record.get("media", [])
+        if not isinstance(media, list) or len(media) > 4 or (media and record.get("media_authorized") is not True):
+            raise ValueError("Expected up to four rights-cleared media assets")
+        description["media"] = []
+        for asset in media:
+            if not isinstance(asset, dict) or asset.get("kind") not in ("image", "video"):
+                raise ValueError("Expected a publisher image or video")
+            description["media"].append({"kind": asset["kind"], "url": public_url(asset.get("url")),
+                                         "license_url": public_url(asset.get("license_url")),
+                                         "credit": required_text(asset, "credit", 300), "alt": required_text(asset, "alt", 500)})
+    else:
+        raise ValueError("Unknown editorial source kind")
+    item = story(url, source_id, name, kind, required_text(record, "title", 500), required_text(record, "summary", 5000),
+                 parse_date(required_text(record, "published_at", 50)), jurisdiction, topic)
+    item.update(description)
+    if record.get("primary_url"):
+        item["primary_url"] = public_url(record["primary_url"])
+    return item
+
+
+def read_editorial(path, checked_at):
+    if not path.exists():
+        return []
+    records = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Expected a list of at most 100 editorial posts")
+    result = {}
+    for index, record in enumerate(records):
+        try:
+            item = editorial_story(record)
+        except (ValueError, TypeError, OverflowError) as error:
+            raise ValueError(f"Editorial post {index + 1}: {error}") from error
+        if item["id"] in result:
+            raise ValueError(f"Duplicate editorial post at row {index + 1}")
+        if item["published_at"] <= checked_at:
+            result[item["id"]] = item
+    return list(result.values())
+
+
+def build_snapshot(previous, editorial, checked_at):
+    prior_sources = {src["id"]: src for src in previous.get("sources", [])}
+    prior_items = {}
+    for parent in previous.get("items", []):
+        for entry in [parent, *parent.get("coverage", [])]:
+            prior_items[entry["id"]] = {k: v for k, v in entry.items() if k not in ("coverage", "coverage_updated_at")}
+    items = {}
+    sources = []
+    # Source order is fixed. Return at most PER_SOURCE from each automatic feed.
+    with ThreadPoolExecutor(max_workers=len(SOURCES)) as pool:
+        futures = [(src, pool.submit(read_official, src, checked_at)) for src in SOURCES]
+        for src, future in futures:
+            try:
+                rows = future.result()
+                updated = checked_at
+                status = "ok"
+            except (OSError, ValueError, ET.ParseError, subprocess.SubprocessError) as error:
+                LOG.warning("Failed to refresh %s: %s", src.name, error)
+                rows = [r for r in prior_items.values() if r["source_id"] == src.id]
+                updated = prior_sources.get(src.id, {}).get("updated_at")
+                status = "stale" if rows else "unavailable"
+            sources.append({"id": src.id, "name": src.name, "url": src.url, "kind": src.kind,
+                            "status": status, "checked_at": checked_at, "updated_at": updated})
+            items.update((r["id"], r) for r in rows)
+    last_success = max((s["updated_at"] for s in sources if s["updated_at"]), default=None)
+    curated_sources = {}
+    for item in editorial:
+        items[item["id"]] = item
+        source_id = item["source_id"]
+        if source_id not in curated_sources:
+            home = item["url"].rsplit("/", 1)[0] if item["kind"] == "telegram" else "https://" + urlsplit(item["url"]).netloc
+            curated_sources[source_id] = {"id": source_id, "name": item["source_name"], "kind": item["kind"],
+                                          "url": home, "status": "ok", "checked_at": checked_at, "updated_at": checked_at}
+    groups = {}
+    for item in items.values():
+        old = prior_items.get(item["id"])
+        item["first_seen_at"] = (old.get("first_seen_at") or previous.get("checked_at") or checked_at) if old else checked_at
+        copy = item["title"] + " " + item["summary"]
+        item["sectors"] = [sector for sector, pattern in SECTOR_PATTERNS.items() if re.search(pattern, copy, re.I)]
+        groups.setdefault(item.get("primary_url") or item["url"], []).append(item)
+    stories = []
+    for primary_url, members in groups.items():
+        members.sort(key=lambda row: (row["published_at"], row["id"]), reverse=True)
+        lead = next((r for r in members if r["url"] == primary_url), members[0])
+        if len(members) > 1:
+            lead["coverage"] = [r for r in members if r is not lead]
+            lead["coverage_updated_at"] = members[0]["published_at"]
+        stories.append(lead)
+    stories.sort(key=lambda r: (r.get("coverage_updated_at", r["published_at"]), r["id"]), reverse=True)
+    return {"version": 1, "updated_at": last_success, "checked_at": checked_at,
+            "sources": sources + list(curated_sources.values()),
+            "items": stories}
+
+
+@contextmanager
+def writer_lock(directory):
+    # The lock is outside the public directory, so a simultaneous CLI and worker refresh serialize.
+    with (directory / ".newsroom.lock").open("a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def write_snapshot(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as output:
+            tmp = Path(output.name)
+            json.dump(data, output, ensure_ascii=False, indent=2, allow_nan=False)
+            output.write("\n")
+            output.flush()
+            os.fsync(output.fileno())
+        tmp.chmod(0o644)
+        os.replace(tmp, path)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+def read_snapshot(path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def refresh():
+    with writer_lock(ROOT):
+        checked = utc_string(datetime.now(timezone.utc))
+        quake_path = FEED.with_name("earthquakes.json")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            quakes = pool.submit(earthquake_snapshot, read_snapshot(quake_path), checked, download)
+            try:
+                curated = read_editorial(EDITORIAL, checked)
+                curated += read_editorial(ROOT / ".intelmap" / "telegram-posts.json", checked)
+                manifest = build_snapshot(read_snapshot(FEED), curated, checked)
+                write_snapshot(FEED, manifest)
+            finally:
+                catalogue = quakes.result()
+                write_snapshot(quake_path, catalogue)
+    for source in manifest["sources"]:
+        LOG.info("%s: %s", source["name"], source["status"])
+    LOG.info("%s stories, %s USGS earthquakes (%s)", len(manifest["items"]), len(catalogue["items"]), catalogue["status"])
+    return all(src["status"] == "ok" for src in manifest["sources"]) and catalogue["status"] == "ok"
+
+
+class SiteHandler(SimpleHTTPRequestHandler):
+    def list_directory(self, path):
+        self.send_error(404)
+        return None
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
+
+
+def serve(args):
+    stop = threading.Event()
+    def update():
+        while not stop.is_set():
+            try:
+                refresh()
+            except (OSError, ValueError) as error:
+                LOG.error("Snapshot refresh failed: %s", error)
+            stop.wait(args.interval)
+    with ThreadingHTTPServer((args.host, args.port), partial(SiteHandler, directory=str(WEB))) as server:
+        LOG.info("Serving on http://%s:%s", args.host, server.server_port)
+        threading.Thread(target=update, daemon=True).start()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            stop.set()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("refresh", help="Refresh the public JSON snapshot")
+    web = sub.add_parser("serve", help="Serve the site and refresh periodically")
+    web.add_argument("--host", default="127.0.0.1")
+    web.add_argument("--port", type=int, default=8765)
+    web.add_argument("--interval", type=int, default=900, metavar="SECONDS")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if args.command == "serve":
+        if args.interval < 60:
+            parser.error("Refresh interval must be at least 60 seconds")
+        serve(args)
+        return 0
+    try:
+        return 0 if refresh() else 1
+    except (OSError, ValueError) as error:
+        LOG.error("%s", error)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

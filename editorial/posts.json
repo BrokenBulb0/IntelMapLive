@@ -1,0 +1,23 @@
+[
+  {
+    "kind": "publisher",
+    "source_name": "NASA Earth Observatory",
+    "url": "https://science.nasa.gov/earth/earth-observatory/a-moonlit-earth-as-seen-from-artemis-ii/",
+    "published_at": "2026-06-04T04:01:00Z",
+    "jurisdiction": "GLOBAL",
+    "topic": "Science",
+    "language": "en",
+    "title": "Artemis II photographed Earth by moonlight",
+    "summary": "NASA’s Earth Observatory explains a photograph taken from Orion on April 2. Light from the Moon reveals the night side of Earth, with auroras at the poles and city lights visible below.",
+    "media_authorized": true,
+    "media": [
+      {
+        "kind": "image",
+        "url": "https://assets.science.nasa.gov/dynamicimage/assets/science/esd/eo/images/iotd/2026/a-moonlit-earth-as-seen-from-artemis-ii/art002e000192~orig_eo.jpg?w=1280&h=854&fit=clip",
+        "alt": "Moonlight illuminates Earth’s disk against dark space, with auroras glowing near its edges.",
+        "credit": "NASA / Artemis II crew. Image prepared by Lauren Dauphin for NASA Earth Observatory.",
+        "license_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/"
+      }
+    ]
+  }
+]

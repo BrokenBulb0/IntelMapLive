@@ -1,0 +1,10 @@
+FROM python:3.13-slim
+WORKDIR /srv/intelmap
+RUN useradd --uid 10001 --create-home newsroom
+COPY --chown=newsroom:newsroom newsroom.py earthquakes.py telegram_desk.py ./
+COPY --chown=newsroom:newsroom web ./web
+COPY --chown=newsroom:newsroom editorial ./editorial
+RUN mkdir .intelmap && chown newsroom:newsroom . .intelmap
+USER newsroom
+EXPOSE 8765
+CMD ["python", "newsroom.py", "serve", "--host", "0.0.0.0", "--port", "8765"]

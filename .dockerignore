@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!newsroom.py
+!earthquakes.py
+!telegram_desk.py
+!web/
+!web/**
+!editorial/
+!editorial/posts.json

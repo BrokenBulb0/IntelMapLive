@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.session
+*.session-*
+*.db
+*.db-*
+media/
+logs/
+.DS_Store
+node_modules/
+.intelmap/
+.newsroom.lock
+/dist/
