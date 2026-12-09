@@ -235,7 +235,7 @@ function renderWire() {
   $("#more").hidden = rows.length <= state.limit;
   $("#result-count").textContent = rows.length + (rows.length === 1 ? " report" : " reports");
   const mapped = rows.filter(it => typeof it.latitude === "number" && typeof it.longitude === "number");
-  $("#mapped-count").textContent = mapped.length + " mapped";
+  $("#mapped-count").textContent = mapped.length + " of " + rows.length;
   state.globe?.setStories(mapped);
 }
 function renderDirectory() {
