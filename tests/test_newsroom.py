@@ -50,6 +50,31 @@ class NewsroomTests(unittest.TestCase):
         self.assertEqual(rows[0]["summary"], "")
         self.assertEqual(rows[0]["media_links"], [{"kind": "image", "url": "https://example.org/story.jpg", "title": ""}])
 
+    def test_africanews_http_article_links_are_upgraded_to_https(self):
+        source = next(source for source in newsroom.SOURCES if source.id == "africanews-fr")
+        rss = b"""<rss><channel><item><title>Actualite africaine</title>
+          <link>http://fr.africanews.com/2026/12/09/article-test/</link>
+          <pubDate>Wed, 09 Dec 2026 12:00:00 GMT</pubDate></item></channel></rss>"""
+        with patch.object(newsroom, "download", return_value=rss):
+            rows = newsroom.read_official(source, "2026-12-10T00:00:00Z")
+        self.assertEqual(rows[0]["url"], "https://fr.africanews.com/2026/12/09/article-test/")
+        self.assertEqual(rows[0]["language"], "fr")
+
+    def test_hindi_pib_date_fallback_reads_only_the_official_release_date(self):
+        source = next(source for source in newsroom.SOURCES if source.id == "pib-hi")
+        rss = """<rss><channel><item><title>हिंदी समाचार शीर्षक</title>
+          <link>https://pib.gov.in/PressReleaseIframePage.aspx?PRID=2347569</link></item></channel></rss>""".encode("utf-8")
+        release = b"<html><body><span>Posted On : 09 DEC 2026 5:20PM</span><p>Release text is not copied.</p></body></html>"
+        with patch.object(newsroom, "download", side_effect=[rss, release]) as mocked:
+            rows = newsroom.read_official(source, "2026-12-10T00:00:00Z")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["published_at"], "2026-12-09")
+        self.assertEqual(rows[0]["time_precision"], "day")
+        self.assertEqual(rows[0]["time_basis"], "published")
+        self.assertEqual(rows[0]["language"], "hi")
+        self.assertEqual(rows[0]["summary"], "")
+        self.assertEqual(mocked.call_count, 2)
+
     def test_snapshot_keeps_a_reviewed_translation_when_the_original_title_is_unchanged(self):
         source = newsroom.Source("fixture-hi", "Fixture", "https://example.org/rss", "https://example.org",
                                  "IN", "Policy", ("example.org",), language="hi")

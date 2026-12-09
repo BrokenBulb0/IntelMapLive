@@ -211,6 +211,22 @@ def media_feed_links(node):
     return list(found.values())[:4]
 
 
+def pib_release_date(url):
+    """The Hindi PIB RSS omits dates; read only the publication date from its linked release page."""
+    match = re.search(r"[?&]PRID=(\d+)(?:&|$)", url, re.IGNORECASE)
+    if not match:
+        raise ValueError("Hindi PIB release link is missing its publication ID")
+    page_url = f"https://www.pib.gov.in/PressReleasePage.aspx?PRID={match[1]}&lang=1&reg=3"
+    parser = PlainText()
+    parser.feed(download(page_url).decode("utf-8", errors="replace"))
+    parser.close()
+    text = " ".join(" ".join(parser.parts).split())
+    found = re.search(r"Posted\s+On\s*:?\s*(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})\b", text, re.IGNORECASE)
+    if not found:
+        raise ValueError("Hindi PIB release page has no recognizable publication date")
+    return datetime.strptime(found[1].title(), "%d %b %Y").date().isoformat()
+
+
 ADMIN_NOTICE = re.compile(
     r"^\s*(?:rfq|rfi|rfp)(?:[-#/ ]|$)|\b(?:rfq|rfi|rfp)\s+\d{4}[/-]\d{2}\b"
     r"|^\s*(?:invitation to bid|request for quotation|quotation invitation)\b"
@@ -273,7 +289,12 @@ def un_regional_articles(slug):
 def read_official(source, checked_at):
     root = ET.fromstring(download(source.feed))
     records = {}
-    for node in list(root.iterfind(".//{*}item")) + list(root.iterfind(".//{*}entry")):
+    nodes = list(root.iterfind(".//{*}item")) + list(root.iterfind(".//{*}entry"))
+    for index, node in enumerate(nodes):
+        # PIB's RSS has no dates, so its fallback reads each linked release page.
+        # Cap those requests to the newest eight feed entries per scheduled refresh.
+        if source.id == "pib-hi" and index >= PER_SOURCE:
+            break
         title = element_text(node, "title")
         link = node.find("{*}link")
         if link is None or not title:
@@ -287,14 +308,20 @@ def read_official(source, checked_at):
             # These official feeds still publish HTTP URLs for HTTPS pages.
             if source.id == "boj" and url.startswith("http://www.boj.or.jp/"):
                 url = "https://" + url.removeprefix("http://")
+            if source.id == "africanews-fr" and url.startswith("http://fr.africanews.com/"):
+                url = "https://" + url.removeprefix("http://")
             url = public_url(url)
             raw_date = date or element_text(node, "updated")
-            try:
-                published = parse_date(raw_date)
-            except ValueError:
-                if not source.calendar_date_format:
-                    raise
-                published = datetime.strptime(raw_date, source.calendar_date_format).date().isoformat()
+            if source.id == "pib-hi" and not raw_date:
+                published = pib_release_date(url)
+                time_basis = "published"
+            else:
+                try:
+                    published = parse_date(raw_date)
+                except ValueError:
+                    if not source.calendar_date_format:
+                        raise
+                    published = datetime.strptime(raw_date, source.calendar_date_format).date().isoformat()
             if urlsplit(url).hostname not in source.hosts or published > checked_at:
                 continue
         except (ValueError, TypeError, OverflowError):
@@ -315,6 +342,8 @@ def read_official(source, checked_at):
             entry["time_precision"] = "day"
         if url not in records or published > records[url]["published_at"]:
             records[url] = entry
+        if source.id == "pib-hi" and len(records) >= PER_SOURCE:
+            break
     if not records:
         raise ValueError("No dated reports on publisher domains")
     return sorted(records.values(), key=lambda r: (r["published_at"], r["id"]), reverse=True)[:PER_SOURCE]
