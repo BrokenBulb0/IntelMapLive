@@ -1,6 +1,7 @@
 import { geoDistance, geoEquirectangular, geoGraticule, geoOrthographic, geoPath } from './assets/d3-geo.js';
 
-const INITIAL_VIEW = { lon: -33, lat: 29, zoom: 1 };
+// Start on the equator so the standard north-up orientation reads clearly.
+const INITIAL_VIEW = { lon: -20, lat: 0, zoom: 1 };
 const RAD = Math.PI / 180;
 const graticule = geoGraticule().step([15, 15])();
 const oceans = [
