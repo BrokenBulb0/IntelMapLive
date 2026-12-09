@@ -227,7 +227,9 @@ function createSphereRenderer(gl) {
   gl.depthFunc(gl.LEQUAL);
   gl.disable(gl.CULL_FACE);
   gl.clearColor(0, 0, 0, 0);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+  // The sphere mesh uses v=0 at the north pole. HTML canvases are uploaded
+  // with their top row at texture v=0, so flipping Y here reverses the atlas.
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
   let hasMap = false;
 
   return {
