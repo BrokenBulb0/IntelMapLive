@@ -64,7 +64,7 @@ class NewsroomTests(unittest.TestCase):
         source = next(source for source in newsroom.SOURCES if source.id == "pib-hi")
         rss = """<rss><channel><item><title>हिंदी समाचार शीर्षक</title>
           <link>https://pib.gov.in/PressReleaseIframePage.aspx?PRID=2347569</link></item></channel></rss>""".encode("utf-8")
-        release = b"<html><body><span>Posted On : 09 DEC 2026 5:20PM</span><p>Release text is not copied.</p></body></html>"
+        release = "<html><body><span>प्रविष्टि तिथि: 09 DEC 2026 5:20PM</span><p>Release text is not copied.</p></body></html>".encode("utf-8")
         with patch.object(newsroom, "download", side_effect=[rss, release]) as mocked:
             rows = newsroom.read_official(source, "2026-12-10T00:00:00Z")
         self.assertEqual(len(rows), 1)

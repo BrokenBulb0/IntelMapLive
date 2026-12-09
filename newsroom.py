@@ -221,7 +221,7 @@ def pib_release_date(url):
     parser.feed(download(page_url).decode("utf-8", errors="replace"))
     parser.close()
     text = " ".join(" ".join(parser.parts).split())
-    found = re.search(r"Posted\s+On\s*:?\s*(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})\b", text, re.IGNORECASE)
+    found = re.search(r"(?:Posted\s+On|प्रविष्टि\s+तिथि)\s*:?\s*(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})\b", text, re.IGNORECASE)
     if not found:
         raise ValueError("Hindi PIB release page has no recognizable publication date")
     return datetime.strptime(found[1].title(), "%d %b %Y").date().isoformat()
