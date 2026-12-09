@@ -31,6 +31,7 @@ const state = {
 };
 const quakes = {enabled:false, pending:false, failed:false, data:null, visible:[], signature:null, detailSignature:null};
 const quakeWeek = 7 * 24 * 60 * 60 * 1000;
+const conflicts = {enabled:true, pending:false, failed:false, data:null, visible:[], signature:null, detailSignature:null};
 try {
   previousVisit = Number(localStorage.getItem(visitKey)) || 0;
   const saved = JSON.parse(localStorage.getItem(watchKey) || "{}");
@@ -70,7 +71,15 @@ const utc = (value, options) => {
   if (!value || Number.isNaN(Date.parse(value))) return "";
   return new Intl.DateTimeFormat("en-GB", {...options, timeZone:"UTC"}).format(new Date(value));
 };
-const fullDate = value => utc(value, {day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit"}) + " UTC";
+function displayDate(value, full = false) {
+  const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const options = {day:full ? "numeric" : "2-digit", month:"short"};
+  if (full) options.year = "numeric";
+  if (!dayOnly) Object.assign(options, {hour:"2-digit", minute:"2-digit"});
+  const formatted = utc(value, options);
+  return formatted && full && !dayOnly ? formatted + " UTC" : formatted;
+}
+const fullDate = value => displayDate(value, true);
 function topicName(value) {
   if (!value) return "General";
   return value.charAt(0).toUpperCase() + value.slice(1);
@@ -151,7 +160,7 @@ function changedFilters() {
 }
 function storyMeta(item) {
   const node = make("span","report-meta");
-  const time = make("time", "", utc(item.published_at,{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}) || "Time unavailable");
+  const time = make("time", "", displayDate(item.published_at) || "Time unavailable");
   if (item.published_at) {
     time.dateTime = item.published_at;
     time.title = (item.time_basis === "source_updated" ? "Source updated " : "Published ") + fullDate(item.published_at);
@@ -175,7 +184,7 @@ function renderStory(item) {
   const meta = storyMeta(item);
   if (count && groupDate(item) !== item.published_at) {
     const time = meta.querySelector("time");
-    time.textContent = "Coverage updated " + utc(groupDate(item),{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});
+    time.textContent = "Coverage updated " + displayDate(groupDate(item));
     time.dateTime = groupDate(item);
     time.title = fullDate(groupDate(item));
   }
@@ -207,6 +216,10 @@ function renderWire() {
 }
 function renderDirectory() {
   const list = [...state.feed.sources];
+  list.push({id:"ucdp-candidate",name:"UCDP Candidate Events",url:conflicts.data?.source_url || "https://ucdp.uu.se/downloads/",
+    kind:"official",status:conflicts.failed && conflicts.data?.release_version ? "stale" : conflicts.data?.status || "directory",checked_at:conflicts.data?.checked_at,
+    updated_at:conflicts.data?.updated_at,release_version:conflicts.data?.release_version,
+    coverage_to:conflicts.data?.coverage_to});
   for (const [id,name] of channels) {
     const url = "https://t.me/" + id;
     if (!list.some(s => s.url?.replace(/\/$/,"").toLowerCase() === url.toLowerCase())) list.push({id,name,url,kind:"telegram",status:"directory"});
@@ -220,13 +233,28 @@ function renderDirectory() {
     const mark = make("span","source-monogram",short);
     mark.setAttribute("aria-hidden","true");
     const info = make("span","source-info");
-    const status = {stale:"Last snapshot",unavailable:"Unavailable",directory:"Directory link"};
-    const label = [names[source.kind] || "Source",status[source.status]].filter(Boolean).join(" · ");
-    info.append(make("strong","",source.name || source.id),make("span","source-kind",label));
+    const label = source.id === "ucdp-candidate" ? "Official dataset · CC BY 4.0" : names[source.kind] || "Source";
+    let freshness;
+    if (source.id === "ucdp-candidate" && source.release_version) {
+      const stateLabel = source.status === "stale" ? "cached" : "checked";
+      const checked = source.checked_at ? ` · ${stateLabel} ${fullDate(source.checked_at)}` : "";
+      freshness = `Candidate ${source.release_version} · through ${source.coverage_to ? fullDate(source.coverage_to) : "no dated events"}${checked}`;
+    } else if (source.status === "ok") {
+      freshness = source.checked_at ? `Checked ${utc(source.checked_at,{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} UTC` : "Current snapshot";
+    } else if (source.status === "stale") {
+      freshness = source.updated_at ? `Saved · last success ${utc(source.updated_at,{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} UTC` : "Saved snapshot · refresh failed";
+    } else if (source.status === "unavailable") {
+      freshness = source.checked_at ? `Unavailable · checked ${utc(source.checked_at,{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} UTC` : "Unavailable at last check";
+    } else freshness = "Directory link · not connected";
+    info.append(make("strong","",source.name || source.id),make("span","source-kind",label),
+      make("span","source-freshness",freshness));
+    link.dataset.status = source.status || "directory";
     link.append(mark,info,icon("ext"));
     return link;
   }));
-  $("#directory-count").textContent = valid.length + (valid.length === 1 ? " source" : " sources");
+  const unavailable = list.filter(source => source.status === "unavailable").length;
+  $("#directory-count").textContent = valid.length + (valid.length === 1 ? " source" : " sources")
+    + (unavailable ? ` · ${unavailable} unavailable` : "");
 }
 function toast(message) {
   const notice = $("#notice");
@@ -379,11 +407,87 @@ function enableQuakes(enabled) {
   renderQuakes();
   if (enabled) loadEarthquakes();
 }
+function conflictStatus() {
+  const data = conflicts.data;
+  if (!data) {
+    if (conflicts.failed) return "UCDP conflict catalogue unavailable.";
+    return state.paused ? "Resume updates to load UCDP events." : "Loading UCDP event snapshot…";
+  }
+  if (!data.release_version || data.status === "unavailable") return "UCDP conflict catalogue unavailable.";
+  const stale = conflicts.failed || data.status === "stale";
+  const checked = data.checked_at ? fullDate(data.checked_at) : "check time unavailable";
+  const records = data.coverage_from && data.coverage_to
+    ? fullDate(data.coverage_from) + "–" + fullDate(data.coverage_to) : "no dated events in window";
+  return `UCDP Candidate ${data.release_version} · event dates ${records} · ${stale ? "cached" : "checked"} ${checked}.`;
+}
+function renderConflicts() {
+  $("#conflict-toggle").setAttribute("aria-pressed",String(conflicts.enabled));
+  $("#conflict-panel").hidden = !conflicts.enabled;
+  $("#conflict-legend").hidden = !conflicts.enabled;
+  const items = conflicts.enabled ? (conflicts.data?.items || []) : [];
+  $("#conflict-status").textContent = [conflictStatus(),
+    conflicts.enabled && conflicts.data?.status === "ok" && !items.length ? "No mapped events in the current 180-day window." : "",
+    state.paused && conflicts.data ? "Automatic refresh paused." : ""].filter(Boolean).join(" ");
+  $("#conflict-count").textContent = items.length > 180
+    ? `(latest 180 of ${items.length.toLocaleString("en")})` : `(${items.length})`;
+  $("#conflict-catalog").hidden = !items.length;
+  $("#conflict-summary").replaceChildren();
+  if (conflicts.enabled && conflicts.data) {
+    $("#conflict-summary").append(make("span","",items.length.toLocaleString("en") + " geocoded events"),
+      make("span","",conflicts.data.window_days + " DAY WINDOW"));
+  }
+  const signature = JSON.stringify(items);
+  if (conflicts.signature !== signature) {
+    conflicts.visible = items;
+    conflicts.signature = signature;
+    $("#conflict-list").replaceChildren(...items.slice(0,180).map(event => {
+      const li = make("li");
+      const label = [event.country,event.where_description || event.admin1,event.type_label].filter(Boolean).join(" · ");
+      const link = detailLink("conflict",event.id,label || event.conflict_name);
+      const time = make("time","",event.date_end === event.date_start ? fullDate(event.date_end) : fullDate(event.date_start) + " – " + fullDate(event.date_end));
+      time.dateTime = event.date_end;
+      li.append(link,time);
+      return li;
+    }));
+    state.globe?.setConflicts(items);
+  }
+}
+async function loadConflicts() {
+  if (!conflicts.enabled || conflicts.pending || state.paused) return;
+  conflicts.pending = true;
+  const generation = state.pauseGeneration;
+  try {
+    const response = await fetch("./data/conflicts.json",{cache:"no-store",signal:AbortSignal.timeout(25000)});
+    if (!response.ok) throw Error("UCDP snapshot unavailable");
+    const data = await response.json();
+    if (data.source_id !== "ucdp-candidate" || !Array.isArray(data.items)
+        || !["ok","stale","unavailable"].includes(data.status)) throw Error("Invalid UCDP snapshot");
+    if (generation !== state.pauseGeneration) return;
+    conflicts.failed = data.status === "unavailable";
+    if (!conflicts.failed || !conflicts.data?.release_version) conflicts.data = data;
+  } catch {
+    if (generation === state.pauseGeneration) conflicts.failed = true;
+  } finally {
+    conflicts.pending = false;
+    if (generation !== state.pauseGeneration && !state.paused) {
+      loadConflicts();
+    } else if (conflicts.enabled) {
+      renderConflicts();
+      renderDirectory();
+      if (location.hash.startsWith("#conflict=")) handleHash();
+    }
+  }
+}
+function enableConflicts(enabled) {
+  conflicts.enabled = enabled;
+  renderConflicts();
+  if (enabled) loadConflicts();
+}
 function showDetail(kind, item, trigger, updateUrl) {
   const dialog = $("#detail-dialog");
   if (!dialog.open) {
     state.restoreFocus = trigger || document.activeElement;
-    state.returnHash = /^(#report=|#earthquake=)/.test(location.hash) ? "" : location.hash;
+    state.returnHash = /^(#report=|#earthquake=|#conflict=)/.test(location.hash) ? "" : location.hash;
   }
   state.selectedId = String(item.id);
   state.selectedKind = kind;
@@ -418,17 +522,77 @@ function openEarthquake(event, trigger, updateUrl = true) {
   state.globe?.selectEarthquake(event.id,{center:true});
   showDetail("earthquake",event,trigger,updateUrl);
 }
+function openConflict(event, trigger, updateUrl = true) {
+  if (!event) return;
+  const signature = JSON.stringify([event,conflicts.data?.release_version,conflictStatus()]);
+  if (!updateUrl && $("#detail-dialog").open && signature === conflicts.detailSignature) return;
+  conflicts.detailSignature = signature;
+  $("#detail-kind").textContent = "UCDP Candidate event";
+  const content = $("#detail-content");
+  delete content.dataset.missing;
+  const place = [event.where_description,event.admin1,event.country].filter(Boolean).join(" · ");
+  const title = make("h2","",event.conflict_name || event.type_label || "Organized violence event");
+  title.id = "detail-title";
+  const facts = make("dl","quake-facts conflict-facts");
+  const date = event.date_start === event.date_end ? fullDate(event.date_end) : fullDate(event.date_start) + " – " + fullDate(event.date_end);
+  const deaths = event.fatalities_best == null ? "Not reported" : event.fatalities_best.toLocaleString("en");
+  const range = event.fatalities_low == null || event.fatalities_high == null
+    ? "Not reported" : event.fatalities_low.toLocaleString("en") + "–" + event.fatalities_high.toLocaleString("en");
+  const datePrecision = {1:"Exact date",2:"Approx. 2–6 day range",3:"Week-level range",4:"Approx. 8–30 days or month only",5:">1 month to one year"};
+  const locationPrecision = {1:"Exact location",2:"Within approx. 25 km of coded point",3:"Second-level administrative area",4:"First-level administrative area",
+    5:"Broader area or linear feature",6:"Country-level location",7:"International waters or airspace"};
+  const entries = [["UCDP event ID",String(event.id)],["Event date range",date],["Date precision",datePrecision[event.date_precision] || "Not reported"],
+    ["Classification",event.type_label || "Organized violence"],["Location",place || "Location not specified"],
+    ["Location precision",locationPrecision[event.location_precision] || "Not reported"],
+    ["Fatality estimate · best",deaths],["Fatality estimate · range",range],
+    ["Parties",[event.side_a,event.side_b].filter(Boolean).join(" · ") || "Not reported"],
+    ["Coded point",event.latitude.toFixed(3) + "°, " + event.longitude.toFixed(3) + "°"]];
+  if (event.source_count != null) entries.push(["Coded sources",String(event.source_count)]);
+  if (event.source_original) entries.push(["Source attribution in report",event.source_original]);
+  for (const [label,value] of entries) facts.append(make("dt","",label),make("dd","",value));
+  const version = conflicts.data?.release_version || "unknown";
+  const note = make("p","detail-byline",`UCDP Candidate Events · release ${version}. Candidate coding and fatality estimates may be revised; the coded point can represent an area rather than an exact incident location.`);
+  const references = Array.isArray(event.source_references)
+    ? event.source_references.filter(value => typeof value === "string" && value.trim())
+    : String(event.source_references || "").split(/\s*(?:\/{3,}|"\s*;\s*")\s*/).map(value => value.trim().replace(/^"|"$/g, "")).filter(Boolean);
+  const referenceSection = make("section","conflict-references");
+  if (references.length) {
+    referenceSection.append(make("h3","","UCDP source references"));
+    const list = make("ul");
+    for (const reference of references.slice(0,5)) list.append(make("li","",reference));
+    if (references.length > 5) list.append(make("li","","Additional coded references are omitted from this view."));
+    referenceSection.append(list,make("p","","References are transcribed from UCDP's event record; they may not include direct article links."));
+  }
+  content.replaceChildren(title,facts,note,...(references.length ? [referenceSection] : []));
+  const links = make("div","dialog-actions");
+  const source = httpsUrl(conflicts.data?.release_url);
+  if (source) links.append(externalLink("Open monthly UCDP file",source.href,"primary"));
+  const catalogue = httpsUrl("https://ucdp.uu.se/downloads/");
+  links.append(externalLink("UCDP dataset and codebook",catalogue.href,"secondary"));
+  links.append(externalLink("Candidate dataset citation","https://doi.org/10.1177/2053168020935257","secondary"));
+  content.append(links);
+  state.globe?.selectConflict(event.id,{center:true});
+  showDetail("conflict",event,trigger,updateUrl);
+}
 function refreshStatus() {
   let message;
+  let freshness = "pending";
   const checked = state.feed.checked_at;
-  if (state.paused) message = "Automatic updates paused";
-  else if (state.failed) message = state.loaded ? "Refresh failed · showing last snapshot" : "Unable to reach feed";
+  if (state.paused) { message = "Automatic updates paused"; freshness = "paused"; }
+  else if (state.failed) { message = state.loaded ? "Refresh failed · showing last snapshot" : "Unable to reach feed"; freshness = "error"; }
   else if (checked && Number.isFinite(Date.parse(checked))) {
     const age = Math.floor((Date.now() - Date.parse(checked)) / 60000);
     const label = age > 45 ? "Last checked " + utc(checked,{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}) + " UTC" : age <= 0 ? "Checked just now" : "Checked " + age + " min ago";
-    message = label;
+    const stale = state.feed.sources.filter(source => source.status === "stale").length;
+    const unavailable = state.feed.sources.filter(source => source.status === "unavailable").length;
+    const gaps = [];
+    if (stale) gaps.push(stale + (stale === 1 ? " stale source" : " stale sources"));
+    if (unavailable) gaps.push(unavailable + " unavailable");
+    message = [label,...gaps].join(" · ");
+    freshness = age > 45 || stale || unavailable ? "stale" : "current";
   } else message = state.loaded ? "Feed check time unavailable" : "Checking feed…";
   $("#refresh-status").textContent = message;
+  $("#refresh-status").dataset.state = freshness;
   $("#edition-date").textContent = utc(new Date().toISOString(),{weekday:"long",day:"numeric",month:"long",year:"numeric"});
 }
 async function shareReport(item, area) {
@@ -459,7 +623,7 @@ function openStory(item, trigger, updateUrl = true) {
   const title = make("h2","",item.title || "Untitled report");
   title.id = "detail-title";
   const meta = storyMeta(item); meta.classList.add("detail-meta");
-  const details = [item.source_name,item.location_label,item.translated ? "English translation" : "",item.time_basis === "source_updated" ? "Source updated" : "Published",utc(item.published_at,{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}) ? fullDate(item.published_at) : "Time unavailable"].filter(Boolean).join(" · ");
+  const details = [item.source_name,item.location_label,item.translated ? "English translation" : "",item.time_basis === "source_updated" ? "Source updated" : "Published",fullDate(item.published_at) || "Time unavailable"].filter(Boolean).join(" · ");
   content.replaceChildren(meta,title,make("p","detail-byline",details));
   if (item.summary) content.append(make("p","detail-summary",item.summary));
   if (item.original_title || item.original_summary) {
@@ -496,8 +660,8 @@ function missingDetail(kind, id, message) {
   const content = $("#detail-content");
   if ($("#detail-dialog").open && state.selectedId === id && content.dataset.missing === message) return;
   quakes.detailSignature = null;
-  $("#detail-kind").textContent = kind === "earthquake" ? "USGS earthquake" : "Source report";
-  const title = make("h2","",kind === "earthquake" ? "Earthquake record" : "Report unavailable");
+  $("#detail-kind").textContent = kind === "earthquake" ? "USGS earthquake" : kind === "conflict" ? "UCDP Candidate event" : "Source report";
+  const title = make("h2","",kind === "earthquake" ? "Earthquake record" : kind === "conflict" ? "Conflict event unavailable" : "Report unavailable");
   title.id = "detail-title";
   content.replaceChildren(title,make("p","detail-summary",message));
   content.dataset.missing = message;
@@ -506,10 +670,15 @@ function missingDetail(kind, id, message) {
     actions.append(externalLink("Look up event at USGS","https://earthquake.usgs.gov/earthquakes/eventpage/" + id,"primary"));
     content.append(actions);
   }
+  if (kind === "conflict") {
+    const actions = make("div","dialog-actions");
+    actions.append(externalLink("Open UCDP dataset","https://ucdp.uu.se/downloads/","primary"));
+    content.append(actions);
+  }
   showDetail(kind,{id},null,false);
 }
 function handleHash() {
-  const match = /^#(report|earthquake)=(.+)$/.exec(location.hash);
+  const match = /^#(report|earthquake|conflict)=(.+)$/.exec(location.hash);
   if (!match) {
     if ($("#detail-dialog").open) $("#detail-dialog").close();
     return;
@@ -521,6 +690,14 @@ function handleHash() {
     const event = quakes.visible.find(event => event.id === id);
     if (event) openEarthquake(event,null,false);
     else if (!quakes.pending) missingDetail("earthquake",id,quakes.failed || !quakes.data?.updated_at ? quakeStatus() : "This event is outside the current seven-day catalogue.");
+    return;
+  }
+  if (match[1] === "conflict") {
+    if (!conflicts.enabled) enableConflicts(true);
+    const event = conflicts.visible.find(event => String(event.id) === id);
+    if (event) openConflict(event,null,false);
+    else if (!conflicts.pending) missingDetail("conflict",id,conflicts.failed || !conflicts.data?.release_version
+      ? conflictStatus() : "This event is outside the current 180-day UCDP snapshot.");
     return;
   }
   if (!state.loaded) return;
@@ -581,6 +758,7 @@ function togglePause() {
   pause.querySelector("use").setAttribute("href",state.paused ? "#i-play" : "#i-pause");
   refreshStatus();
   renderQuakes();
+  renderConflicts();
   if (!state.paused) refreshData();
 }
 function setExpanded(value) {
@@ -612,6 +790,7 @@ $("#watch-filter").addEventListener("click",() => {
 $("#more").addEventListener("click",() => { state.limit += 18; renderWire(); });
 $("#pause").addEventListener("click",togglePause);
 $("#quake-toggle").addEventListener("click",() => enableQuakes(!quakes.enabled));
+$("#conflict-toggle").addEventListener("click",() => enableConflicts(!conflicts.enabled));
 $("#media-filter").addEventListener("click",() => {
   state.mediaOnly = !state.mediaOnly;
   $("#media-filter").setAttribute("aria-pressed",String(state.mediaOnly));
@@ -644,28 +823,33 @@ for (const dialog of document.querySelectorAll("dialog")) {
 }
 $("#detail-dialog").addEventListener("close",() => {
   $("#detail-content").replaceChildren();
-  if (/^#(report|earthquake)=/.test(location.hash)) history.replaceState(null,"",location.pathname + location.search + (state.returnHash || ""));
+  if (/^#(report|earthquake|conflict)=/.test(location.hash)) history.replaceState(null,"",location.pathname + location.search + (state.returnHash || ""));
   state.returnHash = null;
   if (state.restoreFocus?.isConnected) state.restoreFocus.focus({preventScroll:true});
 });
 function refreshData() {
   loadFeed();
   if (quakes.enabled) loadEarthquakes();
+  if (conflicts.enabled) loadConflicts();
 }
 window.addEventListener("hashchange",handleHash);
 document.addEventListener("visibilitychange",() => { if (!document.hidden && !state.paused) refreshData(); });
-refreshWatchButton(); renderDirectory(); refreshStatus();
+refreshWatchButton(); renderConflicts(); renderDirectory(); refreshStatus();
 if (location.hash.startsWith("#earthquake=")) handleHash();
-loadFeed();
+if (location.hash.startsWith("#conflict=")) handleHash();
+refreshData();
 setInterval(() => { refreshStatus(); if (!state.paused && !document.hidden) refreshData(); },60000);
 import("./globe.js").then(({createGlobe}) => {
   state.globe = createGlobe($("#globe"),{
     onSelect:id => openStory(groupFor(id),$("#globe canvas")),
-    onEarthquakeSelect:id => openEarthquake(quakes.visible.find(event => event.id === id),$("#globe canvas"))
+    onEarthquakeSelect:id => openEarthquake(quakes.visible.find(event => event.id === id),$("#globe canvas")),
+    onConflictSelect:id => openConflict(conflicts.visible.find(event => String(event.id) === String(id)),$("#globe canvas"))
   });
   renderWire();
   state.globe.setEarthquakes(quakes.visible);
+  state.globe.setConflicts(conflicts.visible);
   if (state.selectedKind === "earthquake") state.globe.selectEarthquake(state.selectedId,{center:true});
+  else if (state.selectedKind === "conflict") state.globe.selectConflict(state.selectedId,{center:true});
   else if (state.selectedId) state.globe.select(groupFor(state.selectedId)?.id,{center:true});
 }).catch(() => {
   const message = make("p","globe-error","Globe unavailable. Explore the same coverage in Latest reports.");

@@ -49,6 +49,8 @@ JURISDICTIONS = {
     "ZA": ("South Africa", "Africa", -29, 25),
     "LATAM": ("Latin America", "Latin America", -10, -67),
     "MENA": ("Middle East and North Africa", "Middle East and North Africa", 30, 35),
+    "MIDEAST": ("Middle East", "Middle East", 30, 40),
+    "AFRICA": ("Africa", "Africa", 0, 20),
     "EUROPE": ("Europe", "Europe", 54, 16),
     "GLOBAL": ("Global", "Global", None, None),
 }
@@ -63,11 +65,23 @@ class Source:
     topic: str
     hosts: tuple
     kind: str = "official"
+    calendar_date_format: str = ""
 
+
+UN_RSS = "https://news.un.org/feed/subscribe/en/news"
+UN_SECTIONS = {"un-aid": ("humanitarian-aid", "Humanitarian aid"),
+               "un-peace": ("peace-and-security", "Peace and security")}
+UN_REGIONS = {"AFRICA": "africa", "MIDEAST": "middle-east", "EUROPE": "europe"}
 
 SOURCES = (
+    *(Source(key, "UN News · " + topic, f"{UN_RSS}/topic/{slug}/feed/rss.xml",
+             f"https://news.un.org/en/news/topic/{slug}", "GLOBAL", topic, ("news.un.org",), "publisher")
+      for key, (slug, topic) in UN_SECTIONS.items()),
     Source("fed", "Federal Reserve", "https://www.federalreserve.gov/feeds/press_monetary.xml",
            "https://www.federalreserve.gov/monetarypolicy.htm", "US", "Policy", ("www.federalreserve.gov",)),
+    Source("faa", "Federal Aviation Administration", "https://www.faa.gov/newsroom/press_releases/rss",
+           "https://www.faa.gov/newsroom/press_releases", "US", "Civil aviation", ("www.faa.gov",),
+           calendar_date_format="%B %d, %Y"),
     Source("ecb", "European Central Bank", "https://www.ecb.europa.eu/rss/statpress.html",
            "https://www.ecb.europa.eu/press/stats/html/index.en.html", "EU", "Economy", ("www.ecb.europa.eu",)),
     Source("statcan", "Statistics Canada", "https://www150.statcan.gc.ca/n1/rss/dai-quo/36-eng.atom",
@@ -112,23 +126,25 @@ def parse_date(text):
     return utc_string(stamp)
 
 
-def download(url):
+def download(url, max_bytes=MAX_BYTES):
+    if type(max_bytes) is not int or not 1 <= max_bytes <= 25_000_000:
+        raise ValueError("Invalid download size limit")
     request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/atom+xml, application/rss+xml, application/xml, application/geo+json, application/json, */*;q=0.5"})
     try:
         with urlopen(request, timeout=15) as reply:
             if urlsplit(reply.geturl()).scheme != "https":
                 raise ValueError("Insecure feed redirect")
-            data = reply.read(MAX_BYTES + 1)
+            data = reply.read(max_bytes + 1)
     except URLError as error:
         if not isinstance(error.reason, ssl.SSLCertVerificationError):
             raise
         # Some Python distributions lack system CAs. curl still verifies the peer.
         result = subprocess.run(["curl", "--disable", "--fail", "--silent", "--show-error", "--location",
                                  "--proto", "=https", "--proto-redir", "=https", "--max-time", "20",
-                                 "--max-filesize", str(MAX_BYTES), "--user-agent", USER_AGENT, url],
+                                 "--max-filesize", str(max_bytes), "--user-agent", USER_AGENT, url],
                                 capture_output=True, check=True, timeout=25)
         data = result.stdout
-    if len(data) > MAX_BYTES:
+    if len(data) > max_bytes:
         raise ValueError("Feed exceeds size limit")
     return data
 
@@ -182,6 +198,26 @@ SECTOR_PATTERNS = {
 }
 
 
+def un_article_url(node):
+    for key in ("guid", "link"):
+        raw = (node.findtext("{*}" + key) or "").strip()
+        match = re.fullmatch(r"https://news\.un\.org/(?:feed/view/)?(en/story/\d{4}/\d{2}/\d+)/?", raw)
+        if match:
+            return "https://news.un.org/" + match[1]
+    raise ValueError("Expected an English UN News story")
+
+
+def un_regional_articles(slug):
+    root = ET.fromstring(download(f"{UN_RSS}/region/{slug}/feed/rss.xml"))
+    urls = set()
+    for node in root.iterfind(".//{*}item"):
+        try:
+            urls.add(un_article_url(node))
+        except ValueError:
+            continue
+    return urls
+
+
 def read_official(source, checked_at):
     root = ET.fromstring(download(source.feed))
     records = {}
@@ -194,11 +230,19 @@ def read_official(source, checked_at):
         time_basis = "published" if date else "source_updated"
         try:
             url = link.get("href") or (link.text or "").strip()
+            if source.id in UN_SECTIONS:
+                url = un_article_url(node)
             # The Bank of Japan publishes HTTP article links for its HTTPS website.
             if source.id == "boj" and url.startswith("http://www.boj.or.jp/"):
                 url = "https://" + url.removeprefix("http://")
             url = public_url(url)
-            published = parse_date(date or element_text(node, "updated"))
+            raw_date = date or element_text(node, "updated")
+            try:
+                published = parse_date(raw_date)
+            except ValueError:
+                if not source.calendar_date_format:
+                    raise
+                published = datetime.strptime(raw_date, source.calendar_date_format).date().isoformat()
             if urlsplit(url).hostname not in source.hosts or published > checked_at:
                 continue
         except (ValueError, TypeError, OverflowError):
@@ -211,6 +255,8 @@ def read_official(source, checked_at):
             summary = ""
         entry = story(url, source.id, source.name, source.kind, title, summary, published,
                       source.jurisdiction, source.topic, time_basis)
+        if len(published) == 10:
+            entry["time_precision"] = "day"
         if url not in records or published > records[url]["published_at"]:
             records[url] = entry
     if not records:
@@ -308,9 +354,13 @@ def build_snapshot(previous, editorial, checked_at):
             prior_items[entry["id"]] = {k: v for k, v in entry.items() if k not in ("coverage", "coverage_updated_at")}
     items = {}
     sources = []
+    un_stories = {}
     # Source order is fixed. Return at most PER_SOURCE from each automatic feed.
     with ThreadPoolExecutor(max_workers=len(SOURCES)) as pool:
         futures = [(src, pool.submit(read_official, src, checked_at)) for src in SOURCES]
+        regional_futures = {}
+        if any(src.id in UN_SECTIONS for src in SOURCES):
+            regional_futures = {code: pool.submit(un_regional_articles, slug) for code, slug in UN_REGIONS.items()}
         for src, future in futures:
             try:
                 rows = future.result()
@@ -318,12 +368,41 @@ def build_snapshot(previous, editorial, checked_at):
                 status = "ok"
             except (OSError, ValueError, ET.ParseError, subprocess.SubprocessError) as error:
                 LOG.warning("Failed to refresh %s: %s", src.name, error)
-                rows = [r for r in prior_items.values() if r["source_id"] == src.id]
+                rows = [r for r in prior_items.values() if r["source_id"] == src.id or src.id in r.get("edition_ids", [])]
                 updated = prior_sources.get(src.id, {}).get("updated_at")
                 status = "stale" if rows else "unavailable"
             sources.append({"id": src.id, "name": src.name, "url": src.url, "kind": src.kind,
                             "status": status, "checked_at": checked_at, "updated_at": updated})
-            items.update((r["id"], r) for r in rows)
+            if src.id in UN_SECTIONS:
+                for row in rows:
+                    un_stories.setdefault(row["id"], {})[src.id] = (row, status)
+            else:
+                items.update((r["id"], r) for r in rows)
+        region_urls = {}
+        for code, future in regional_futures.items():
+            try:
+                region_urls[code] = future.result()
+            except (OSError, ValueError, ET.ParseError, subprocess.SubprocessError) as error:
+                LOG.warning("UN News region index %s unavailable: %s", code, error)
+    for story_id, editions in un_stories.items():
+        # All editions link to the same UN article. Prefer fresh text if one edition failed.
+        row = next((r for r, status in editions.values() if status == "ok"), next(iter(editions.values()))[0]).copy()
+        row["source_id"], row["source_name"] = "un-news", "UN News"
+        row["edition_ids"] = sorted(editions)
+        row["topics"] = [UN_SECTIONS[key][1] for key in row["edition_ids"]]
+        row["topic"] = row["topics"][0]
+        # A previous, explicit regional attribution survives a rolling index or an outage.
+        codes = set(prior_items.get(story_id, {}).get("un_region_codes", [])) & UN_REGIONS.keys()
+        codes.update(code for code, urls in region_urls.items() if row["url"] in urls)
+        row["un_region_codes"] = sorted(codes)
+        row["regions"] = [JURISDICTIONS[code][1] for code in row["un_region_codes"]]
+        if len(codes) == 1:
+            row["location_label"], row["region"], row["latitude"], row["longitude"] = JURISDICTIONS[row["un_region_codes"][0]]
+        else:
+            row["location_label"] = ", ".join(row["regions"]) or "Global"
+            row["region"] = "Multiple regions" if codes else "Global"
+            row["latitude"] = row["longitude"] = None
+        items[story_id] = row
     last_success = max((s["updated_at"] for s in sources if s["updated_at"]), default=None)
     curated_sources = {}
     for item in editorial:
@@ -393,8 +472,11 @@ def refresh():
     with writer_lock(ROOT):
         checked = utc_string(datetime.now(timezone.utc))
         quake_path = FEED.with_name("earthquakes.json")
-        with ThreadPoolExecutor(max_workers=1) as pool:
+        conflict_path = FEED.with_name("conflicts.json")
+        from conflicts import conflict_snapshot
+        with ThreadPoolExecutor(max_workers=2) as pool:
             quakes = pool.submit(earthquake_snapshot, read_snapshot(quake_path), checked, download)
+            conflict = pool.submit(conflict_snapshot, read_snapshot(conflict_path), checked, download)
             try:
                 curated = read_editorial(EDITORIAL, checked)
                 curated += read_editorial(ROOT / ".intelmap" / "telegram-posts.json", checked)
@@ -403,9 +485,12 @@ def refresh():
             finally:
                 catalogue = quakes.result()
                 write_snapshot(quake_path, catalogue)
+                conflicts = conflict.result()
+                write_snapshot(conflict_path, conflicts)
     for source in manifest["sources"]:
         LOG.info("%s: %s", source["name"], source["status"])
     LOG.info("%s stories, %s USGS earthquakes (%s)", len(manifest["items"]), len(catalogue["items"]), catalogue["status"])
+    LOG.info("%s recent UCDP conflict events (%s, release %s)", len(conflicts["items"]), conflicts["status"], conflicts["release_version"] or "unknown")
     return all(src["status"] == "ok" for src in manifest["sources"]) and catalogue["status"] == "ok"
 
 

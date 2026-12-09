@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f9f8f4">
-  <meta name="description" content="Explore international reports on an interactive globe and read the original sources.">
-  <title>World desk · IntelMap Live</title>
+  <meta name="theme-color" content="#081018">
+  <meta name="description" content="A source-backed global intelligence workspace for international reporting and seismic activity.">
+  <title>Global Intelligence Workspace · IntelMap Live</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8' fill='%23a64b2a'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='1.6'%3E%3Ccircle cx='18' cy='18' r='12'/%3E%3Cellipse cx='18' cy='18' rx='5.5' ry='12'/%3E%3Cpath d='M6 18h24M8 12h20M8 24h20'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.js"></script>
@@ -33,15 +33,15 @@
   <a href="#desk" class="skip-link">Skip to world desk</a>
   <header class="masthead">
     <div class="wrap mast-inner">
-      <a href="#desk" class="brand" aria-label="IntelMap Live home"><svg class="brand-symbol" aria-hidden="true"><use href="#i-globe"/></svg><span>IntelMap <em>Live</em></span></a>
-      <nav aria-label="Main navigation"><a href="#desk" class="nav-desk">World desk</a><a href="#sources">Sources</a></nav>
-      <button id="watch-open" class="watch-button"><svg class="icon"><use href="#i-bookmark"/></svg>Watchlist<span id="watch-count" hidden></span></button>
+      <a href="#desk" class="brand" aria-label="IntelMap Live home"><svg class="brand-symbol" aria-hidden="true"><use href="#i-globe"/></svg><span>INTELMAP <em>LIVE</em><small>GLOBAL INTELLIGENCE</small></span></a>
+      <nav aria-label="Main navigation"><a href="#desk" class="nav-desk">Situation room</a><a href="#sources">Source network</a></nav>
+      <div class="mast-tools"><span class="system-state"><i></i> OPEN SOURCE MONITOR</span><button id="watch-open" class="watch-button"><svg class="icon"><use href="#i-bookmark"/></svg>Watchlist<span id="watch-count" hidden></span></button></div>
     </div>
   </header>
   <main class="wrap" id="desk">
     <header class="desk-heading">
-      <div><div class="kicker"><span class="mini-rule"></span>International coverage</div><h1>World briefing<span class="period">.</span></h1></div>
-      <div class="edition"><time id="edition-date"></time><span id="refresh-status" role="status">Checking feed…</span><button id="presentation-mode" class="presentation-mode" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg><span>Presentation mode</span></button></div>
+      <div><div class="kicker"><span class="mini-rule"></span>GLOBAL OPERATING PICTURE <span class="heading-separator">/</span> SOURCE-VERIFIED</div><h1>Situation room</h1></div>
+      <div class="edition"><div class="edition-readout"><time id="edition-date"></time><span id="refresh-status" role="status">Checking feed…</span></div><button id="presentation-mode" class="presentation-mode" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg><span>Presentation mode</span></button></div>
     </header>
     <div class="filter-bar" aria-label="Report filters" role="group">
       <label class="search"><svg class="icon"><use href="#i-search"/></svg><input type="search" id="search" autocomplete="off" aria-label="Search reports" placeholder="Search reports"></label>
@@ -53,35 +53,63 @@
       <button id="clear-filter" class="quiet" hidden>Clear filters</button>
     </div>
     <div class="desk-grid">
+      <aside class="layer-rail" aria-label="Intelligence layers">
+        <div class="rail-heading"><span class="kicker">DATA LAYERS</span><span class="rail-count">03</span></div>
+        <div class="layer-card layer-card-active">
+          <span class="layer-icon layer-icon-news" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="layer-copy"><strong>Global reporting</strong><small>Publisher coverage</small></span>
+          <span class="layer-state" aria-label="Active"></span>
+        </div>
+        <div class="layer-card layer-card-toggle">
+          <span class="layer-icon layer-icon-conflict" aria-hidden="true">!</span>
+          <span class="layer-copy"><strong>Conflict events</strong><small>UCDP · MONTHLY</small></span>
+          <button id="conflict-toggle" class="layer-switch" aria-pressed="true" aria-controls="conflict-panel" aria-label="Toggle UCDP conflict events"><span></span></button>
+        </div>
+        <div id="conflict-panel" class="conflict-panel">
+          <p id="conflict-status" role="status">UCDP event data not loaded.</p>
+          <div id="conflict-summary" class="conflict-summary"></div>
+          <details id="conflict-catalog" hidden><summary>Browse recent event points <span id="conflict-count"></span></summary><ul id="conflict-list"></ul></details>
+          <p class="conflict-note">Monthly candidate data, not live telemetry. Fatalities are estimates; point accuracy ranges from incident to administrative area. <a href="https://ucdp.uu.se/downloads/" target="_blank" rel="noopener noreferrer">UCDP methods and codebook ↗</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0 ↗</a></p>
+        </div>
+        <div class="layer-card layer-card-toggle">
+          <span class="layer-icon layer-icon-seismic" aria-hidden="true">⌁</span>
+          <span class="layer-copy"><strong>Seismic activity</strong><small>USGS · M4.5+</small></span>
+          <button id="quake-toggle" class="layer-switch" aria-pressed="false" aria-controls="quake-panel" aria-label="Toggle seismic activity layer"><span></span></button>
+        </div>
+        <div id="quake-panel" class="quake-panel" hidden>
+          <p id="quake-status" role="status"></p>
+          <details id="quake-catalog" hidden><summary>Browse events <span id="quake-count"></span></summary><ul id="quake-list"></ul></details>
+        </div>
+        <div class="rail-divider"></div>
+        <div class="rail-note"><span class="rail-note-mark">i</span><p>Additional domains can be added as their upstream data feeds are connected.</p></div>
+        <div class="rail-foot"><span class="rail-foot-dot"></span><span>DATA SOURCES<br><strong>DIRECT / PUBLIC</strong></span></div>
+      </aside>
       <section class="wire" id="wire" aria-labelledby="wire-heading">
-        <header class="wire-head"><div><div class="wire-label"><i></i>News wire</div><h2 id="wire-heading">Latest reports</h2></div><div class="wire-tools"><a class="small-button mobile-map-link" href="#coverage-globe"><svg class="icon"><use href="#i-globe"/></svg>Globe</a><button id="media-filter" class="small-button" aria-pressed="false" title="Show reports with images or video"><svg class="icon"><use href="#i-image"/></svg>Media</button><button id="pause" class="small-button" title="Pause automatic updates" aria-pressed="false"><svg class="icon"><use href="#i-pause"/></svg><span>Pause</span></button></div></header>
+        <header class="wire-head"><div><div class="wire-label"><i></i>INTELLIGENCE FEED</div><h2 id="wire-heading">Latest reporting</h2></div><div class="wire-tools"><a class="small-button mobile-map-link" href="#coverage-globe"><svg class="icon"><use href="#i-globe"/></svg>Globe</a><button id="media-filter" class="small-button" aria-pressed="false" title="Show reports with images or video"><svg class="icon"><use href="#i-image"/></svg>Media</button><button id="pause" class="small-button" title="Pause automatic updates" aria-pressed="false"><svg class="icon"><use href="#i-pause"/></svg><span>Pause</span></button></div></header>
         <div class="wire-body" id="wire-body"><ol id="reports" class="reports"></ol><div id="empty-state" class="empty"><h3>Loading reports…</h3></div><button id="more" class="more" hidden>Load more reports <svg class="icon"><use href="#i-arrow"/></svg></button></div>
         <footer class="wire-foot"><span id="result-count" aria-live="polite"></span><span>Times in UTC</span></footer>
       </section>
       <section class="map-column" id="coverage-globe" tabindex="-1" aria-labelledby="map-heading">
         <div class="map-stage">
           <div id="globe"></div>
-          <div class="map-label"><span class="map-tag"><span class="map-cross"></span>Orthographic view</span><h2 id="map-heading">Coverage globe</h2></div>
+          <div class="map-label"><span class="map-tag"><span class="map-cross"></span>3D EARTH <b>·</b> GLOBAL MONITOR</span><h2 id="map-heading">Situation globe</h2></div>
+          <div class="map-source-stamp"><span class="stamp-dot"></span>DIRECT SOURCES <span>·</span> UTC</div>
           <button id="present" class="map-square present" title="Expand globe" aria-label="Expand globe" aria-pressed="false"><svg class="icon"><use href="#i-expand"/></svg></button>
           <div class="map-controls" aria-label="Globe controls" role="group">
             <button id="zoom-in" class="map-square" aria-label="Zoom in" title="Zoom in"><svg class="icon"><use href="#i-plus"/></svg></button>
             <button id="zoom-out" class="map-square" aria-label="Zoom out" title="Zoom out"><svg class="icon"><use href="#i-minus"/></svg></button>
             <button id="globe-reset" class="map-square" aria-label="Reset globe view" title="Reset globe view"><svg class="icon"><use href="#i-fit"/></svg></button>
           </div>
-          <div class="map-legend"><span><i></i>Report coverage</span><span id="quake-legend" hidden><i></i>Epicenter</span></div>
+          <div class="map-legend"><span><i></i>Coverage footprint</span><span id="conflict-legend"><i></i>UCDP conflict event</span><span id="quake-legend" hidden><i></i>Epicenter</span></div>
         </div>
-        <div class="map-caption"><span><svg class="icon"><use href="#i-globe"/></svg><strong id="mapped-count"></strong> by coverage area</span><button id="quake-toggle" class="small-button" aria-pressed="false" aria-controls="quake-panel"><i class="quake-key" aria-hidden="true"></i>Earthquakes</button></div>
-        <div id="quake-panel" class="quake-panel" hidden>
-          <p id="quake-status" role="status"></p>
-          <details id="quake-catalog" hidden><summary>Browse earthquakes <span id="quake-count"></span></summary><ul id="quake-list"></ul></details>
-        </div>
+        <div class="map-caption"><span><svg class="icon"><use href="#i-globe"/></svg><strong id="mapped-count"></strong> reports mapped by publisher coverage area</span><span class="map-caption-hint">DRAG TO ROTATE <b>·</b> SCROLL TO ZOOM</span></div>
       </section>
     </div>
     <section class="sources" id="sources" aria-labelledby="sources-heading">
       <header class="sources-header"><div><h2 id="sources-heading">Source directory</h2></div><span id="directory-count" class="directory-count"></span></header>
       <div id="source-list" class="source-grid"></div>
     </section>
-    <noscript><p>Enable JavaScript to explore the globe and read reports. The <a href="./data/feed.json">news feed</a> is also available as JSON.</p></noscript>
+    <noscript><p>Enable JavaScript to explore the globe and read reports. The <a href="./data/feed.json">news feed</a>, <a href="./data/conflicts.json">conflict event snapshot</a> and <a href="./data/earthquakes.json">earthquake snapshot</a> are also available as JSON.</p></noscript>
   </main>
   <footer class="site-footer"><div class="wrap"><span class="footer-brand">IntelMap <em>Live</em></span><a href="#desk">Back to top ↑</a></div></footer>
   <dialog id="detail-dialog" aria-labelledby="detail-title"><div class="dialog-top"><span class="kicker" id="detail-kind">Source report</span><button class="close" aria-label="Close details"><svg class="icon"><use href="#i-close"/></svg></button></div><div id="detail-content"></div></dialog>

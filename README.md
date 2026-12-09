@@ -1,6 +1,6 @@
 # IntelMap Live
 
-An English-language world news desk with an interactive Earth, a chronological wire, credited media and links to original publications. The map represents the coverage area of an item. UTC timestamps distinguish publication from a source-supplied update. The site serves its own geography, styles and JavaScript.
+An English-language global intelligence workspace with a locally rendered 3D Earth, a chronological reporting wire, credited media and links to original publications. The map distinguishes publisher coverage areas from geocoded conflict and earthquake events. Its active layers use direct publisher feeds, USGS and the UCDP Candidate Events dataset; the interface does not simulate unconnected data domains. UTC timestamps distinguish publication from a source-supplied update. Geography, styles and JavaScript are served locally.
 
 ## Start on your machine
 
@@ -12,15 +12,19 @@ python3 newsroom.py serve
 
 Open **http://127.0.0.1:8765/**. The server opens with the bundled snapshot, checks its sources at startup and checks again every 15 minutes. Change the port with `--port 8874` or the interval in seconds with `--interval 300`. The newsroom requires only the Python standard library and an internet connection for updates. Some Python builds use the system curl executable for certificate verification.
 
-Drag the globe to rotate. Use its zoom and reset controls, or focus it and use the arrow keys. Select a cluster or open a report from the wire. Follow countries, regions, topics and sectors in the browser's watchlist. Returning readers can see which matching reports the desk first received since their last visit. The Media filter finds items with attachments. Presentation mode makes the globe and wire easier to show on a stream or projector. Pause freezes automatic updates in that tab.
+Drag the 3D globe to rotate. Use its zoom and reset controls, or focus it and use the arrow keys. Select a cluster or open a report from the wire. Follow countries, regions, topics and sectors in the browser's watchlist. Returning readers can see which matching reports the desk first received since their last visit. The Media filter finds items with attachments. Presentation mode makes the globe and wire easier to show on a stream or projector. Pause freezes automatic updates in that tab.
 
-Turn on **Earthquakes** below the globe to explore the past seven days of USGS magnitude 4.5+ earthquakes. Teal diamonds locate epicenters. Amber circles represent the broad areas covered by news publications. Open a diamond or a catalogue entry for the event time, magnitude, depth, revision time and original bulletin. A story can link to the event with its USGS event page in `primary_url`. Multiple stories citing one primary URL share a group and keep their individual links. [USGS catalogue format](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php)
+Turn on **Seismic activity** in the Data Layers rail to explore the past seven days of USGS magnitude 4.5+ earthquakes. Teal diamonds locate epicenters. Amber circles represent the broad areas covered by news publications. Open a diamond or a catalogue entry for the event time, magnitude, depth, revision time and original bulletin. A story can link to the event with its USGS event page in `primary_url`. Multiple stories citing one primary URL share a group and keep their individual links. [USGS catalogue format](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php)
+
+**Conflict events** is on by default and maps the latest monthly UCDP Candidate records. Red triangles mark geocoded event locations. Open a marker or browse the newest event points for the date range, classification, parties, location, precision codes, source references and UCDP best/low/high fatality estimates. The event window retains up to 180 days, while the list shows its 180 most recent points. Candidate records are preliminary and may be revised in a later annual release; their monthly update is not live battlefield telemetry. The status shows the source release, latest event date and snapshot check time. UCDP data are distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); cite Hegre, Croicu, Eck and Högbladh, [“Introducing the UCDP Candidate Events Dataset”](https://doi.org/10.1177/2053168020935257), *Research & Politics* (2020). See the [UCDP download center and codebook](https://ucdp.uu.se/downloads/) for definitions and release notes.
 
 ## Publish on your host
 
 **Python hosting.** Run the server as a persistent service behind your existing HTTPS reverse proxy. Use `python3 newsroom.py serve --host 127.0.0.1 --port 8765` on the same machine as the proxy. If your hosting platform routes requests to a container or requires an externally bound port, use `--host 0.0.0.0` with its assigned port. The server exposes only `web/`. Give the service write access to the application lock file and `web/data/`.
 
-**Static hosting.** Set the document root to `web/` or upload its contents. Run `python3 newsroom.py refresh` periodically on a machine with Python. Sync both `web/data/feed.json` and `web/data/earthquakes.json` when they change. A partial refresh can produce usable files and return exit status 1. Deploy each as an atomic replacement so readers see the status of each source. Without a scheduled refresh, the uploaded edition stays at its displayed check time.
+**Static hosting.** Set the document root to `web/` or upload its contents. Run `python3 newsroom.py refresh` periodically on a machine with Python. Sync `web/data/feed.json`, `web/data/earthquakes.json` and `web/data/conflicts.json` when they change. A partial refresh can produce usable files and return exit status 1. Deploy each as an atomic replacement so readers see the status of each source. Without a scheduled refresh, the uploaded edition stays at its displayed check time.
+
+**GitHub Pages.** The `GitHub Pages` workflow publishes the static `web/` directory after the CI checks pass on `main`, on manual dispatch, and every 30 minutes. Source errors can leave individual snapshots stale; the workflow publishes them only after validating all three JSON files, and the page shows each source's status. The project page is published at <https://brokenbulb0.github.io/IntelMapLive/>.
 
 **Docker.** The optional image contains the public web assets, source updater and group desk. It runs as an unprivileged user.
 
@@ -38,6 +42,8 @@ Back up the private `.intelmap/` directory, `editorial/posts.json`, and the publ
 ## Sources and editorial submissions
 
 Automatic website feeds are configured in `newsroom.py` under `SOURCES`. The live source directory shows each publisher, links to its website and reports the result of its last check. Each source contributes a bounded set of recent items. When a source becomes unavailable, the feed retains its last successful reports. The desk is a rolling news window. Saved links to older items can eventually age out.
+
+Conflict events are refreshed from the latest monthly UCDP Candidate CSV linked by the official download center. IntelMap stores only the recent 180-day window and the fields needed for mapping and event details, including UCDP's source references and its date and location precision codes. Those references are not necessarily direct article links. Fatality values are UCDP estimates, not independent casualty verification; event coordinates can represent administrative areas rather than exact incident sites. The current release, coverage dates and source link travel with the public snapshot. The Candidate dataset is released monthly and can be revised in the annual GED; it should not be read as real-time conflict telemetry.
 
 Regional news comes directly from publisher feeds, including Global Voices in Latin America and West Asia and North Africa. Central banks, statistics offices and research organizations supply their own releases. All automatic sources and the USGS layer work when the newsroom runs on a local computer with internet access. The group desk below is optional.
 
@@ -80,6 +86,6 @@ On first use, the tool downloads the selected free model. Inference runs locally
 
 ## Verification and project history
 
-Run `python3 -m unittest discover -s tests` for offline tests. Run `python3 newsroom.py refresh` to check current publisher availability. The original Streamlit dashboard (`app.py`) and Telethon collector (`telegram_listener.py`) remain in the source repository for existing local installations. The public newsroom runs independently of that stack, its SQLite database and its sessions. Cartographic assets and third-party notices are in [the globe credits](web/assets/CREDITS.md).
+Run `python3 -m unittest discover -s tests` for offline tests. GitHub Actions runs the suite on Python 3.10 and 3.13, builds the Docker image, validates the static snapshots and publishes the Pages site. Run `python3 newsroom.py refresh` to check current publisher availability. The original Streamlit dashboard (`app.py`) and Telethon collector (`telegram_listener.py`) remain in the source repository for existing local installations. The public newsroom runs independently of that stack, its SQLite database and its sessions. Cartographic assets and third-party notices are in [the globe credits](web/assets/CREDITS.md).
 
 Original project by [Br0kenBulb](https://github.com/BrokenBulb0).

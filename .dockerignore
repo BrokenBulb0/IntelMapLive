@@ -2,6 +2,7 @@
 !Dockerfile
 !newsroom.py
 !earthquakes.py
+!conflicts.py
 !telegram_desk.py
 !web/
 !web/**
