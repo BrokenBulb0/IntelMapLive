@@ -87,6 +87,9 @@ function topicName(value) {
 function countryName(code) {
   try { return new Intl.DisplayNames(["en"], {type:"region"}).of(code) || code; } catch { return code; }
 }
+function languageName(code) {
+  try { return new Intl.DisplayNames(["en"], {type:"language"}).of(code) || code; } catch { return code || "Unknown"; }
+}
 function coverageFor(item) {
   return Array.isArray(item.coverage) ? item.coverage.filter(entry => entry && entry.url && entry.url !== item.url) : [];
 }
@@ -119,6 +122,19 @@ function matchesWatch(item) {
     })
   );
 }
+const sectorPatterns = {
+  Finance:/\b(bank(s|ing)?|monetary|inflation|interest rates?|financial)\b/i,
+  Energy:/\b(energy|electricity|crude oil|natural gas|petroleum)\b/i,
+  Agriculture:/\b(agricultur\w*|farming|crops?|livestock)\b/i,
+  Technology:/\b(semiconductors?|software|computing|artificial intelligence)\b/i,
+  Transport:/\b(transport(ation)?|shipping|railways?|aviation|airlines?)\b/i,
+  Health:/\b(health(care)?|medical|hospitals?|pharmaceuticals?)\b/i,
+  Construction:/\b(construction|housing|real estate)\b/i
+};
+function reportSectors(item) {
+  const text = [item.title,item.summary].filter(Boolean).join(" ");
+  return new Set([...(item.sectors || []),...Object.entries(sectorPatterns).filter(([,pattern]) => pattern.test(text)).map(([name]) => name)]);
+}
 function setOptions(select, first, entries) {
   const current = select.value;
   select.replaceChildren(new Option(first,""), ...entries.map(([value,label]) => new Option(label,value)));
@@ -134,19 +150,25 @@ function filterRows() {
   const term = $("#search").value.trim().toLocaleLowerCase("en");
   const region = $("#region-filter").value, topic = $("#topic-filter").value, source = $("#source-filter").value;
   const sector = $("#sector-filter").value;
+  const country = $("#country-filter").value, language = $("#language-filter").value;
+  const days = Number($("#date-filter").value) || 0;
+  const cutoff = days ? Date.now() - days * 86400000 : 0;
   return state.feed.items.filter(item =>
     (!region || reportsAndCoverage(item).some(entry => entry.region === region))
     && (!topic || reportsAndCoverage(item).some(entry => entry.topic === topic))
     && (!source || reportsAndCoverage(item).some(entry => entry.source_id === source))
-    && (!sector || reportsAndCoverage(item).some(entry => entry.sectors?.includes(sector)))
-    && (!state.mediaOnly || reportsAndCoverage(item).some(entry => entry.media?.length))
+    && (!sector || reportsAndCoverage(item).some(entry => reportSectors(entry).has(sector)))
+    && (!country || reportsAndCoverage(item).some(entry => entry.country_code === country))
+    && (!language || reportsAndCoverage(item).some(entry => (entry.original_language || entry.language || "en") === language))
+    && (!cutoff || reportsAndCoverage(item).some(entry => Date.parse(entry.published_at) >= cutoff))
+    && (!state.mediaOnly || reportsAndCoverage(item).some(entry => entry.media?.length || entry.media_links?.length))
     && (!state.following || matchesWatch(item))
-    && (!term || reportsAndCoverage(item).some(entry => [entry.title,entry.summary,entry.source_name,entry.location_label,entry.region,entry.topic,...(entry.sectors || [])].filter(Boolean).join(" ").toLocaleLowerCase("en").includes(term)))
+    && (!term || reportsAndCoverage(item).some(entry => [entry.title,entry.original_title,entry.summary,entry.source_name,entry.location_label,entry.region,entry.topic,...(entry.sectors || [])].filter(Boolean).join(" ").toLocaleLowerCase("en").includes(term)))
   );
 }
 function clearFilters() {
   $("#search").value = "";
-  for (const field of ["region","topic","source","sector"]) $("#" + field + "-filter").value = "";
+  for (const field of ["region","topic","source","sector","country","language","date"]) $("#" + field + "-filter").value = "";
   state.following = false;
   state.mediaOnly = false;
   $("#media-filter").setAttribute("aria-pressed","false");
@@ -173,9 +195,11 @@ function renderStory(item) {
   const read = button(null, "story-button", () => openStory(item,read));
   const title = make("span","story-title",item.title || "Untitled report");
   const byline = make("span","byline",item.source_name || "Source");
-  const allMedia = reportsAndCoverage(item).flatMap(entry => entry.media || []);
-  const medium = allMedia.length ? (allMedia.some(m => m.kind === "video") ? "Video" : "Image") : telegramPost(item.embed_url) ? "Post" : "";
+  const allMedia = reportsAndCoverage(item).flatMap(entry => [...(entry.media || []), ...(entry.media_links || [])]);
+  const medium = allMedia.length ? (allMedia.some(m => m.kind === "video") ? "Video" : allMedia.some(m => m.kind === "image") ? "Image" : "Media") : telegramPost(item.embed_url) ? "Post" : "";
   if (medium) byline.append(make("span","media-badge",medium));
+  if (item.translated) byline.append(make("span","translation-badge",`MT · ${languageName(item.original_language || item.language)}`));
+  else if (item.language && item.language !== "en") byline.append(make("span","translation-badge",`Original · ${languageName(item.language)}`));
   if (previousVisit && matchesWatch(item) && reportsAndCoverage(item).some(entry => Date.parse(entry.first_seen_at || entry.published_at) > previousVisit)) {
     byline.append(make("span","new-report","New since last visit"));
   }
@@ -194,7 +218,7 @@ function renderStory(item) {
 }
 function renderWire() {
   const rows = filterRows();
-  const hasFilters = ["#region-filter","#topic-filter","#source-filter","#sector-filter","#search"].some(s => $(s).value) || state.following || state.mediaOnly;
+  const hasFilters = ["#region-filter","#topic-filter","#source-filter","#sector-filter","#country-filter","#language-filter","#date-filter","#search"].some(s => $(s).value) || state.following || state.mediaOnly;
   $("#clear-filter").hidden = !hasFilters;
   $("#reports").replaceChildren(...rows.slice(0,state.limit).map(renderStory));
   const empty = $("#empty-state");
@@ -216,6 +240,13 @@ function renderWire() {
 }
 function renderDirectory() {
   const list = [...state.feed.sources];
+  const latestBySource = new Map();
+  for (const item of state.feed.items.flatMap(reportsAndCoverage)) {
+    for (const id of [item.source_id,...(item.edition_ids || [])]) {
+      const current = latestBySource.get(id);
+      if (!current || Date.parse(item.published_at) > Date.parse(current)) latestBySource.set(id,item.published_at);
+    }
+  }
   list.push({id:"ucdp-candidate",name:"UCDP Candidate Events",url:conflicts.data?.source_url || "https://ucdp.uu.se/downloads/",
     kind:"official",status:conflicts.failed && conflicts.data?.release_version ? "stale" : conflicts.data?.status || "directory",checked_at:conflicts.data?.checked_at,
     updated_at:conflicts.data?.updated_at,release_version:conflicts.data?.release_version,
@@ -233,16 +264,24 @@ function renderDirectory() {
     const mark = make("span","source-monogram",short);
     mark.setAttribute("aria-hidden","true");
     const info = make("span","source-info");
-    const label = source.id === "ucdp-candidate" ? "Official dataset · CC BY 4.0" : names[source.kind] || "Source";
+    const label = source.id === "ucdp-candidate" ? "Official dataset · CC BY 4.0"
+      : [names[source.kind] || "Source",source.language ? languageName(source.language) + " feed" : ""].filter(Boolean).join(" · ");
     let freshness;
     if (source.id === "ucdp-candidate" && source.release_version) {
       const stateLabel = source.status === "stale" ? "cached" : "checked";
       const checked = source.checked_at ? ` · ${stateLabel} ${fullDate(source.checked_at)}` : "";
       freshness = `Candidate ${source.release_version} · through ${source.coverage_to ? fullDate(source.coverage_to) : "no dated events"}${checked}`;
+    } else if (source.status === "curated") {
+      freshness = "Manually curated · not auto-monitored";
     } else if (source.status === "ok") {
-      freshness = source.checked_at ? `Checked ${utc(source.checked_at,{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} UTC` : "Current snapshot";
+      const latest = source.latest_item_at || latestBySource.get(source.id);
+      const latestLabel = latest ? `Latest item ${fullDate(latest)}` : "Latest item time unavailable";
+      const checked = source.checked_at ? ` · checked ${fullDate(source.checked_at)}` : "";
+      freshness = latestLabel + checked;
     } else if (source.status === "stale") {
-      freshness = source.updated_at ? `Saved · last success ${utc(source.updated_at,{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} UTC` : "Saved snapshot · refresh failed";
+      const latest = source.latest_item_at || latestBySource.get(source.id);
+      const lastSuccess = source.updated_at ? `last successful check ${fullDate(source.updated_at)}` : "refresh failed";
+      freshness = `Saved · latest item ${latest ? fullDate(latest) : "time unavailable"} · ${lastSuccess}`;
     } else if (source.status === "unavailable") {
       freshness = source.checked_at ? `Unavailable · checked ${utc(source.checked_at,{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} UTC` : "Unavailable at last check";
     } else freshness = "Directory link · not connected";
@@ -308,6 +347,21 @@ function mediaFigure(media) {
   caption.append(externalLink("License",license.href));
   figure.append(file,caption);
   return figure;
+}
+function mediaLinksSection(mediaLinks) {
+  const items = Array.isArray(mediaLinks) ? mediaLinks.slice(0,4) : [];
+  const links = items.map(media => ({media,url:httpsUrl(media?.url)})).filter(item => item.url);
+  if (!links.length) return null;
+  const section = make("section","media-links");
+  section.append(make("h3","","Media attached by the source"));
+  section.append(make("p","","These files are linked from the publisher feed. Usage terms belong to the original publisher."));
+  const list = make("ul");
+  for (const {media,url} of links) {
+    const label = media.title || `${topicName(media.kind)} attachment`;
+    const row = make("li"); row.append(externalLink(label,url.href)); list.append(row);
+  }
+  section.append(list);
+  return section;
 }
 function embedSection(post) {
   const wrap = make("section","embed-wrap");
@@ -623,12 +677,23 @@ function openStory(item, trigger, updateUrl = true) {
   const title = make("h2","",item.title || "Untitled report");
   title.id = "detail-title";
   const meta = storyMeta(item); meta.classList.add("detail-meta");
-  const details = [item.source_name,item.location_label,item.translated ? "English translation" : "",item.time_basis === "source_updated" ? "Source updated" : "Published",fullDate(item.published_at) || "Time unavailable"].filter(Boolean).join(" · ");
+  const details = [item.source_name,item.location_label,item.translated ? `Machine-translated headline · ${languageName(item.original_language || item.language)}` : "",
+    item.time_basis === "source_updated" ? "Source updated" : "Published",fullDate(item.published_at) || "Time unavailable"].filter(Boolean).join(" · ");
   content.replaceChildren(meta,title,make("p","detail-byline",details));
+  if (item.translated) {
+    const note = make("p","translation-note","Automatic translation covers the headline only. Check the original for names and nuance. Model: ");
+    const model = typeof item.translation_model === "string" && /^Xenova\/[A-Za-z0-9-]+$/.test(item.translation_model) ? item.translation_model : "OPUS-MT";
+    if (model.startsWith("Xenova/")) note.append(externalLink(model,"https://huggingface.co/" + model));
+    else note.append(document.createTextNode(model));
+    content.append(note);
+  }
   if (item.summary) content.append(make("p","detail-summary",item.summary));
+  else content.append(make("p","detail-summary",item.translated
+    ? "Machine translation is limited to the headline. Open the publisher for full context."
+    : "Headline only from this source. Open the publisher for full context."));
   if (item.original_title || item.original_summary) {
     const original = make("details","original");
-    original.append(make("summary","","Read in the original language"));
+    original.append(make("summary","",`Read original ${languageName(item.original_language || item.language)} text`));
     if (item.original_title) original.append(make("h3","",item.original_title));
     if (item.original_summary) original.append(make("p","",item.original_summary));
     content.append(original);
@@ -636,6 +701,8 @@ function openStory(item, trigger, updateUrl = true) {
   for (const media of (Array.isArray(item.media) ? item.media : []).slice(0,4)) {
     const figure = mediaFigure(media); if (figure) content.append(figure);
   }
+  const mediaLinks = mediaLinksSection(item.media_links);
+  if (mediaLinks) content.append(mediaLinks);
   const actions = make("div","dialog-actions");
   const source = httpsUrl(item.url);
   if (source) {
@@ -726,9 +793,15 @@ async function loadFeed() {
       state.lastRendered = signature;
       setOptions($("#region-filter"),"All regions",values("region").map(v => [v,topicName(v)]));
       setOptions($("#topic-filter"),"All topics",values("topic").map(v => [v,topicName(v)]));
-      setOptions($("#sector-filter"),"All sectors",values("sectors").map(v => [v,topicName(v)]));
-      const sources = new Map(state.feed.items.flatMap(reportsAndCoverage).map(item => [item.source_id,item.source_name]));
+      const reports = state.feed.items.flatMap(reportsAndCoverage);
+      const sectors = [...new Set(reports.flatMap(report => [...reportSectors(report)]))].sort((a,b) => a.localeCompare(b,"en"));
+      setOptions($("#sector-filter"),"All sectors",sectors.map(v => [v,topicName(v)]));
+      const sources = new Map(reports.map(item => [item.source_id,item.source_name]));
       setOptions($("#source-filter"),"All sources",values("source_id").map(id => [id,sources.get(id) || id]));
+      setOptions($("#country-filter"),"All source countries",values("country_code").map(code => [code,countryName(code)]));
+      const languages = [...new Set(reports.map(item => item.original_language || item.language || "en"))]
+        .sort((a,b) => languageName(a).localeCompare(languageName(b),"en"));
+      setOptions($("#language-filter"),"All languages",languages.map(code => [code,languageName(code)]));
       renderDirectory(); renderWire();
     }
     const seenThrough = Math.min(Date.parse(feed.checked_at),Date.now());
@@ -778,7 +851,7 @@ async function toggleExpanded() {
   }
   setExpanded(true);
 }
-for (const name of ["region","topic","sector","source"]) $("#" + name + "-filter").addEventListener("change",changedFilters);
+for (const name of ["region","topic","sector","source","country","language","date"]) $("#" + name + "-filter").addEventListener("change",changedFilters);
 $("#search").addEventListener("input",changedFilters);
 $("#clear-filter").addEventListener("click",clearFilters);
 $("#watch-open").addEventListener("click",showWatch);
@@ -797,6 +870,22 @@ $("#media-filter").addEventListener("click",() => {
   changedFilters();
 });
 $("#present").addEventListener("click",toggleExpanded);
+const themeKey = "intelmap.theme.v1";
+function applyTheme(theme) {
+  const value = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = value;
+  const next = value === "dark" ? "light" : "dark";
+  const toggle = $("#theme-toggle");
+  toggle.setAttribute("aria-label",`Switch to ${next} theme`);
+  toggle.title = `Switch to ${next} theme`;
+  toggle.querySelector("use").setAttribute("href",value === "dark" ? "#i-sun" : "#i-moon");
+  document.querySelector('meta[name="theme-color"]').content = value === "dark" ? "#080d12" : "#f2f5f5";
+  try { localStorage.setItem(themeKey,value); } catch { /* Theme remains selected for this visit. */ }
+}
+let initialTheme = "dark";
+try { if (localStorage.getItem(themeKey) === "light") initialTheme = "light"; } catch { /* Storage may be disabled. */ }
+applyTheme(initialTheme);
+$("#theme-toggle").addEventListener("click",() => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
 function togglePresentation() {
   state.presentation = !state.presentation;
   document.body.classList.toggle("presentation",state.presentation);

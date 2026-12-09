@@ -5,7 +5,13 @@ import { env, pipeline } from "@huggingface/transformers";
 const models = {
   ar: "Xenova/opus-mt-ar-en",
   zh: "Xenova/opus-mt-zh-en",
-  ru: "Xenova/opus-mt-ru-en"
+  ru: "Xenova/opus-mt-ru-en",
+  es: "Xenova/opus-mt-es-en",
+  fr: "Xenova/opus-mt-fr-en",
+  hi: "Xenova/opus-mt-hi-en",
+  ja: "Xenova/opus-mt-ja-en",
+  ko: "Xenova/opus-mt-ko-en",
+  pt: "Xenova/opus-mt-ROMANCE-en"
 };
 
 function chunks(text, language) {
@@ -38,7 +44,7 @@ async function main() {
     throw Error("Enter the direct publisher's HTTPS source URL");
   }
   const language = draft.original_language;
-  if (!Object.hasOwn(models, language)) throw Error("Supported original_language codes are ar, zh and ru");
+  if (!Object.hasOwn(models, language)) throw Error("Supported original_language codes are ar, es, fr, hi, ja, ko, pt, ru and zh");
   for (const [key, limit] of [["original_title", 500], ["original_summary", 5000]]) {
     if (typeof draft[key] !== "string" || !draft[key].trim() || draft[key].length > limit) {
       throw Error("Invalid " + key);
@@ -50,7 +56,8 @@ async function main() {
   async function translate(source) {
     const parts = [];
     for (const chunk of chunks(source, language)) {
-      const [output] = await translator(chunk, { max_new_tokens: 400 });
+      const input = language === "pt" ? ">>pt<< " + chunk : chunk;
+      const [output] = await translator(input, { max_new_tokens: 400 });
       const text = output?.translation_text?.trim();
       if (!text) throw Error("Model returned an empty translation");
       parts.push(text);

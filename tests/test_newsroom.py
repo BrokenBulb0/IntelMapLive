@@ -21,6 +21,49 @@ def catalogue():
 
 
 class NewsroomTests(unittest.TestCase):
+    def test_connected_sources_cover_every_continent_and_local_language_feeds(self):
+        regions = {newsroom.JURISDICTIONS[source.jurisdiction][1] for source in newsroom.SOURCES}
+        for continent in ("Africa", "Asia", "Europe", "North America", "Oceania", "South America"):
+            self.assertIn(continent, regions)
+        sources = {source.id: source for source in newsroom.SOURCES}
+        self.assertEqual(sources["pib-hi"].language, "hi")
+        self.assertEqual(sources["mofa-kr"].language, "ko")
+        self.assertEqual(sources["agencia-brasil"].language, "pt")
+        self.assertIsNotNone(newsroom.ADMIN_NOTICE.search("RIISA/RFQ 2026/27:169"))
+        self.assertIsNotNone(newsroom.ADMIN_NOTICE.search("Fiji Development Bank Tender Result 03-12-2026"))
+        self.assertIsNone(newsroom.ADMIN_NOTICE.search("Japan approves a new naval defense programme"))
+
+    def test_foreign_publisher_headline_keeps_original_language_and_links_media(self):
+        source = newsroom.Source("fixture-pt", "Fixture", "https://example.org/rss", "https://example.org",
+                                 "BR", "World", ("example.org",), "publisher", language="pt")
+        rss = """<rss><channel>
+          <item><title>Exemplo de notícia internacional</title><link>https://example.org/story</link>
+            <pubDate>Tue, 14 Nov 2023 12:00:00 GMT</pubDate>
+            <enclosure url="https://example.org/story.jpg" type="image/jpeg"/></item>
+          <item><title>RFQ-2026-9</title><link>https://example.org/rfq</link>
+            <pubDate>Tue, 14 Nov 2023 13:00:00 GMT</pubDate></item>
+        </channel></rss>""".encode()
+        with patch.object(newsroom, "download", return_value=rss):
+            rows = newsroom.read_official(source, STAMP)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["language"], "pt")
+        self.assertEqual(rows[0]["summary"], "")
+        self.assertEqual(rows[0]["media_links"], [{"kind": "image", "url": "https://example.org/story.jpg", "title": ""}])
+
+    def test_snapshot_keeps_a_reviewed_translation_when_the_original_title_is_unchanged(self):
+        source = newsroom.Source("fixture-hi", "Fixture", "https://example.org/rss", "https://example.org",
+                                 "IN", "Policy", ("example.org",), language="hi")
+        original = newsroom.story("https://example.org/story", source.id, source.name, source.kind,
+                                  "नमूना शीर्षक", "", STAMP, "IN", "Policy", language="hi")
+        translated = {**original, "title": "Sample headline", "translated": True,
+                      "original_title": original["title"], "original_language": "hi",
+                      "translation_model": "Xenova/opus-mt-hi-en"}
+        with patch.object(newsroom, "SOURCES", (source,)), patch.object(newsroom, "read_official", return_value=[original]):
+            snapshot = newsroom.build_snapshot({"items": [translated], "sources": []}, [], STAMP)
+        self.assertEqual(snapshot["items"][0]["title"], "Sample headline")
+        self.assertEqual(snapshot["items"][0]["original_title"], "नमूना शीर्षक")
+        self.assertEqual(snapshot["items"][0]["translation_model"], "Xenova/opus-mt-hi-en")
+
     def test_catalogue_handles_revisions_outages_and_valid_empty_week(self):
         data = catalogue()
         current = earthquake_snapshot({}, STAMP, lambda _: json.dumps(data))

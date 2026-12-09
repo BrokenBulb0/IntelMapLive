@@ -41,7 +41,9 @@ Back up the private `.intelmap/` directory, `editorial/posts.json`, and the publ
 
 ## Sources and editorial submissions
 
-Automatic website feeds are configured in `newsroom.py` under `SOURCES`. The live source directory shows each publisher, links to its website and reports the result of its last check. Each source contributes a bounded set of recent items. When a source becomes unavailable, the feed retains its last successful reports. The desk is a rolling news window. Saved links to older items can eventually age out.
+Automatic website feeds are configured in `newsroom.py` under `SOURCES`. The live source directory links to each publisher and distinguishes the most recent feed item from the last check. It covers every continent, including direct Hindi, Korean and Portuguese-language feeds. The analyst desk filters by region, topic, sector, publisher, source jurisdiction, source language and date, and can narrow to feed-linked media. When a source becomes unavailable, the feed retains its last successful reports. Manually curated submissions are marked as such instead of appearing monitored. The desk is a rolling news window. Saved links to older items can eventually age out.
+
+Foreign-language feed headlines are machine translated in the Pages refresh job when a supported model is available. The source-language headline stays in each record and can be opened in the report view. Translations are for discovery; verify names and meaning against the linked source. RSS image, audio and video attachments are linked from the publisher and are not copied or treated as licensed site media. The interface also offers a persistent light/dark theme toggle.
 
 Conflict events are refreshed from the latest monthly UCDP Candidate CSV linked by the official download center. IntelMap stores only the recent 180-day window and the fields needed for mapping and event details, including UCDP's source references and its date and location precision codes. Those references are not necessarily direct article links. Fatality values are UCDP estimates, not independent casualty verification; event coordinates can represent administrative areas rather than exact incident sites. The current release, coverage dates and source link travel with the public snapshot. The Candidate dataset is released monthly and can be revised in the annual GED; it should not be read as real-time conflict telemetry.
 
@@ -73,7 +75,7 @@ npm ci
 cd ../..
 ```
 
-Prepare one publisher draft with `kind: "publisher"`, `source_name`, the direct HTTPS publication `url`, its ISO-8601 `published_at`, `jurisdiction`, `topic`, `original_language` (`ar`, `zh` or `ru`), `original_title`, and `original_summary`. Set `translation_authorized: true` when the supplied material is cleared for translation and commercial publication.
+Prepare one publisher draft with `kind: "publisher"`, `source_name`, the direct HTTPS publication `url`, its ISO-8601 `published_at`, `jurisdiction`, `topic`, `original_language` (`ar`, `es`, `fr`, `hi`, `ja`, `ko`, `pt`, `ru` or `zh`), `original_title`, and `original_summary`. Set `translation_authorized: true` when the supplied material is cleared for translation and commercial publication.
 
 ```sh
 node tools/translation/translate.mjs publisher-draft.json > translated-draft.json
@@ -82,7 +84,7 @@ python3 telegram_desk.py import translated-draft.json
 python3 newsroom.py refresh
 ```
 
-On first use, the tool downloads the selected free model. Inference runs locally. Set `INTELMAP_MODEL_CACHE` to a persistent model directory if desired. After the model is cached, `INTELMAP_TRANSLATION_OFFLINE=1` disables model downloads. The public report identifies the translation and retains the original text. [Arabic OPUS-MT](https://huggingface.co/Helsinki-NLP/opus-mt-ar-en) · [Chinese OPUS-MT](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en) · [Russian OPUS-MT](https://huggingface.co/Helsinki-NLP/opus-mt-ru-en) · [Transformers.js](https://github.com/huggingface/transformers.js)
+On first use, the tool downloads the selected free model. Inference runs locally. Set `INTELMAP_MODEL_CACHE` to a persistent model directory if desired. After the model is cached, `INTELMAP_TRANSLATION_OFFLINE=1` disables model downloads. The public report identifies the translation and retains the original text. Pages translates feed headlines only; this avoids importing article text into the public snapshot. [OPUS-MT models](https://huggingface.co/models?search=Xenova%2Fopus-mt) · [Transformers.js](https://github.com/huggingface/transformers.js)
 
 ## Verification and project history
 

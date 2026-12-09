@@ -42,6 +42,25 @@ jobs:
       - name: Refresh public snapshots
         run: python newsroom.py refresh
         continue-on-error: true
+      - name: Cache machine translation models
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/intelmap-translation-models
+          key: ${{ runner.os }}-intelmap-translation-models-v1
+      - name: Set up translation runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tools/translation/package-lock.json
+      - name: Install headline translation runtime
+        run: npm ci --ignore-scripts
+        working-directory: tools/translation
+      - name: Translate foreign-language headlines
+        run: node tools/translation/translate-feed.mjs web/data/feed.json
+        env:
+          INTELMAP_MODEL_CACHE: ${{ runner.temp }}/intelmap-translation-models
+        continue-on-error: true
       - name: Validate snapshots for publication
         run: python tools/ci/validate_static_site.py
       - name: Configure GitHub Pages

@@ -43,10 +43,12 @@ JURISDICTIONS = {
     "AU": ("Australia", "Oceania", -25, 134),
     "FJ": ("Fiji", "Oceania", -18, 178),
     "JP": ("Japan", "Asia", 37, 138),
+    "KR": ("South Korea", "Asia", 36, 127),
     "IN": ("India", "Asia", 22, 79),
     "CN": ("China", "Asia", 35, 104),
     "BR": ("Brazil", "South America", -10, -52),
     "ZA": ("South Africa", "Africa", -29, 25),
+    "NZ": ("New Zealand", "Oceania", -41, 174),
     "LATAM": ("Latin America", "Latin America", -10, -67),
     "MENA": ("Middle East and North Africa", "Middle East and North Africa", 30, 35),
     "MIDEAST": ("Middle East", "Middle East", 30, 40),
@@ -66,6 +68,7 @@ class Source:
     hosts: tuple
     kind: str = "official"
     calendar_date_format: str = ""
+    language: str = "en"
 
 
 UN_RSS = "https://news.un.org/feed/subscribe/en/news"
@@ -107,6 +110,22 @@ SOURCES = (
            "https://globalvoices.org/-/world/middle-east-north-africa/feed/",
            "https://globalvoices.org/-/world/middle-east-north-africa/", "MENA", "World",
            ("globalvoices.org",), "publisher"),
+    Source("afdb", "African Development Bank", "https://www.afdb.org/en/news-and-events/rss",
+           "https://www.afdb.org/en/rss-feeds", "AFRICA", "Economy", ("www.afdb.org",)),
+    Source("canada-gac", "Global Affairs Canada", "https://api.io.canada.ca/io-server/gc/news/en/v2?atomtitle=Global+Affairs+Canada+news+releases&dept=departmentofforeignaffairstradeanddevelopment&format=atom&orderBy=desc&pick=50&publishedDate%3E=2015-01-01&sort=publishedDate&type=newsreleases",
+           "https://international.canada.ca/en/global-affairs/news/rss", "CA", "World",
+           ("www.canada.ca", "international.canada.ca", "www.international.gc.ca")),
+    Source("pib-hi", "Press Information Bureau · Hindi", "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=9&Regid=1",
+           "https://www.pib.gov.in/ViewRss.aspx?lang=9&reg=1", "IN", "Policy",
+           ("pib.gov.in", "www.pib.gov.in", "archive.pib.gov.in", "static.pib.gov.in"), language="hi"),
+    Source("mofa-kr", "Ministry of Foreign Affairs · Republic of Korea",
+           "https://www.mofa.go.kr/www/brd/rss.do?brdId=302", "https://www.mofa.go.kr/eng/wpge/m_20360/contents.do",
+           "KR", "World", ("www.mofa.go.kr",), language="ko"),
+    Source("agencia-brasil", "Agência Brasil", "https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml",
+           "https://agenciabrasil.ebc.com.br/feed/", "BR", "World", ("agenciabrasil.ebc.com.br",),
+           "publisher", language="pt"),
+    Source("beehive-nz", "Beehive · New Zealand Government", "https://www.beehive.govt.nz/rss.xml",
+           "https://www.beehive.govt.nz/feeds", "NZ", "Policy", ("www.beehive.govt.nz",)),
 )
 CHANNELS = {"Middle_East_Spectator": "Middle East Spectator", "GeoPWatch": "GeoPWatch", "Slavyangrad": "Slavyangrad"}
 TOPICS = {"Economy", "Policy", "Society", "Science", "Environment", "World"}
@@ -168,6 +187,41 @@ def element_text(node, key):
     return " ".join(" ".join(parser.parts).split())
 
 
+def media_feed_links(node):
+    """Keep feed attachments as links; an RSS enclosure is not a reuse licence."""
+    found = {}
+    media_namespace = "{http://search.yahoo.com/mrss/}"
+    for child in node.iter():
+        tag = child.tag if isinstance(child.tag, str) else ""
+        is_media = tag.startswith(media_namespace)
+        name = tag.rsplit("}", 1)[-1].lower()
+        if name != "enclosure" and not (is_media and name in ("content", "thumbnail")) and not (name == "link" and child.get("rel") == "enclosure"):
+            continue
+        raw_url = child.get("url") or child.get("href")
+        if not raw_url:
+            continue
+        try:
+            url = public_url(raw_url)
+        except ValueError:
+            continue
+        media_type = (child.get("type") or "").lower()
+        medium = (child.get("medium") or "").lower()
+        path = urlsplit(url).path.lower()
+        kind = ("image" if media_type.startswith("image/") or medium == "image" or re.search(r"\.(?:avif|gif|jpe?g|png|webp)$", path)
+                else "video" if media_type.startswith("video/") or medium == "video" or re.search(r"\.(?:m3u8|mp4|mov|webm)$", path)
+                else "audio" if media_type.startswith("audio/") or re.search(r"\.(?:m4a|mp3|ogg|wav)$", path) else "media")
+        found.setdefault(url, {"kind": kind, "url": url, "title": (child.get("title") or "").strip()[:200]})
+    return list(found.values())[:4]
+
+
+ADMIN_NOTICE = re.compile(
+    r"^\s*(?:rfq|rfi|rfp)(?:[-#/ ]|$)|\b(?:rfq|rfi|rfp)\s+\d{4}[/-]\d{2}\b"
+    r"|^\s*(?:invitation to bid|request for quotation|quotation invitation)\b"
+    r"|\btender\s+(?:result|notice|award)\b|\bcompulsory briefing\b|\bquotation closing date\b",
+    re.IGNORECASE,
+)
+
+
 def public_url(value):
     if not isinstance(value, str) or not value or re.search(r"[\s\\\x00-\x1f]", value):
         raise ValueError("Expected HTTPS URL")
@@ -177,13 +231,14 @@ def public_url(value):
     return urlunsplit(("https", parts.netloc.lower(), parts.path, parts.query, ""))
 
 
-def story(url, source_id, source_name, kind, title, summary, published_at, jurisdiction, topic, time_basis="published"):
+def story(url, source_id, source_name, kind, title, summary, published_at, jurisdiction, topic,
+          time_basis="published", language="en"):
     label, region, lat, lon = JURISDICTIONS[jurisdiction]
     return {"id": hashlib.sha256(url.encode()).hexdigest()[:20], "title": title, "summary": summary,
             "url": url, "published_at": published_at, "time_basis": time_basis, "source_id": source_id,
             "source_name": source_name, "kind": kind, "topic": topic, "region": region, "location_label": label,
             "country_code": jurisdiction if len(jurisdiction) == 2 and jurisdiction != "EU" else None,
-            "latitude": lat, "longitude": lon, "language": "en", "translated": False, "media": []}
+            "latitude": lat, "longitude": lon, "language": language, "translated": False, "media": []}
 
 
 # Literal industry terms keep the filter tied to the published headline and summary.
@@ -232,8 +287,10 @@ def read_official(source, checked_at):
             url = link.get("href") or (link.text or "").strip()
             if source.id in UN_SECTIONS:
                 url = un_article_url(node)
-            # The Bank of Japan publishes HTTP article links for its HTTPS website.
+            # These official feeds still publish HTTP URLs for HTTPS pages.
             if source.id == "boj" and url.startswith("http://www.boj.or.jp/"):
+                url = "https://" + url.removeprefix("http://")
+            if source.id == "mofa-kr" and url.startswith("http://www.mofa.go.kr/"):
                 url = "https://" + url.removeprefix("http://")
             url = public_url(url)
             raw_date = date or element_text(node, "updated")
@@ -247,14 +304,18 @@ def read_official(source, checked_at):
                 continue
         except (ValueError, TypeError, OverflowError):
             continue
+        # Administrative procurement notices are not useful items in this analyst wire.
+        if ADMIN_NOTICE.search(title):
+            continue
         # Independent publications contribute headline references to their own articles.
         summary = ""
-        if source.kind == "official":
+        if source.kind == "official" and source.language == "en":
             summary = element_text(node, "description") or element_text(node, "summary")
         if summary.casefold() == title.casefold():
             summary = ""
         entry = story(url, source.id, source.name, source.kind, title, summary, published,
-                      source.jurisdiction, source.topic, time_basis)
+                      source.jurisdiction, source.topic, time_basis, source.language)
+        entry["media_links"] = media_feed_links(node)
         if len(published) == 10:
             entry["time_precision"] = "day"
         if url not in records or published > records[url]["published_at"]:
@@ -368,11 +429,26 @@ def build_snapshot(previous, editorial, checked_at):
                 status = "ok"
             except (OSError, ValueError, ET.ParseError, subprocess.SubprocessError) as error:
                 LOG.warning("Failed to refresh %s: %s", src.name, error)
-                rows = [r for r in prior_items.values() if r["source_id"] == src.id or src.id in r.get("edition_ids", [])]
+                rows = [r for r in prior_items.values()
+                        if (r["source_id"] == src.id or src.id in r.get("edition_ids", []))
+                        and not ADMIN_NOTICE.search(r.get("title", ""))]
                 updated = prior_sources.get(src.id, {}).get("updated_at")
                 status = "stale" if rows else "unavailable"
+            carried = []
+            for row in rows:
+                old = prior_items.get(row["id"], {})
+                if (old.get("translated") is True and old.get("original_language") == row.get("language")
+                        and old.get("original_title") == row.get("title")):
+                    row = row.copy()
+                    for key in ("title", "translated", "original_title", "original_language", "translation_model"):
+                        if key in old:
+                            row[key] = old[key]
+                carried.append(row)
+            rows = carried
+            latest_item_at = max((row["published_at"] for row in rows), default=None)
             sources.append({"id": src.id, "name": src.name, "url": src.url, "kind": src.kind,
-                            "status": status, "checked_at": checked_at, "updated_at": updated})
+                            "language": src.language, "status": status, "checked_at": checked_at,
+                            "updated_at": updated, "latest_item_at": latest_item_at})
             if src.id in UN_SECTIONS:
                 for row in rows:
                     un_stories.setdefault(row["id"], {})[src.id] = (row, status)
@@ -411,7 +487,7 @@ def build_snapshot(previous, editorial, checked_at):
         if source_id not in curated_sources:
             home = item["url"].rsplit("/", 1)[0] if item["kind"] == "telegram" else "https://" + urlsplit(item["url"]).netloc
             curated_sources[source_id] = {"id": source_id, "name": item["source_name"], "kind": item["kind"],
-                                          "url": home, "status": "ok", "checked_at": checked_at, "updated_at": checked_at}
+                                          "url": home, "status": "curated"}
     groups = {}
     for item in items.values():
         old = prior_items.get(item["id"])
@@ -491,7 +567,7 @@ def refresh():
         LOG.info("%s: %s", source["name"], source["status"])
     LOG.info("%s stories, %s USGS earthquakes (%s)", len(manifest["items"]), len(catalogue["items"]), catalogue["status"])
     LOG.info("%s recent UCDP conflict events (%s, release %s)", len(conflicts["items"]), conflicts["status"], conflicts["release_version"] or "unknown")
-    return all(src["status"] == "ok" for src in manifest["sources"]) and catalogue["status"] == "ok"
+    return all(src["status"] in {"ok", "curated"} for src in manifest["sources"]) and catalogue["status"] == "ok"
 
 
 class SiteHandler(SimpleHTTPRequestHandler):
