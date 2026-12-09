@@ -43,7 +43,6 @@ JURISDICTIONS = {
     "AU": ("Australia", "Oceania", -25, 134),
     "FJ": ("Fiji", "Oceania", -18, 178),
     "JP": ("Japan", "Asia", 37, 138),
-    "KR": ("South Korea", "Asia", 36, 127),
     "IN": ("India", "Asia", 22, 79),
     "CN": ("China", "Asia", 35, 104),
     "BR": ("Brazil", "South America", -10, -52),
@@ -110,17 +109,15 @@ SOURCES = (
            "https://globalvoices.org/-/world/middle-east-north-africa/feed/",
            "https://globalvoices.org/-/world/middle-east-north-africa/", "MENA", "World",
            ("globalvoices.org",), "publisher"),
-    Source("afdb", "African Development Bank", "https://www.afdb.org/en/news-and-events/rss",
-           "https://www.afdb.org/en/rss-feeds", "AFRICA", "Economy", ("www.afdb.org",)),
+    Source("africanews-fr", "Africanews · Afrique en français", "https://fr.africanews.com/feed/rss",
+           "https://www.africanews.com/page/widgets/", "AFRICA", "World", ("fr.africanews.com",),
+           "publisher", language="fr"),
     Source("canada-gac", "Global Affairs Canada", "https://api.io.canada.ca/io-server/gc/news/en/v2?atomtitle=Global+Affairs+Canada+news+releases&dept=departmentofforeignaffairstradeanddevelopment&format=atom&orderBy=desc&pick=50&publishedDate%3E=2015-01-01&sort=publishedDate&type=newsreleases",
            "https://international.canada.ca/en/global-affairs/news/rss", "CA", "World",
            ("www.canada.ca", "international.canada.ca", "www.international.gc.ca")),
-    Source("pib-hi", "Press Information Bureau · Hindi", "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=9&Regid=1",
-           "https://www.pib.gov.in/ViewRss.aspx?lang=9&reg=1", "IN", "Policy",
+    Source("pib-hi", "Press Information Bureau · Hindi", "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=2&Regid=3",
+           "https://www.pib.gov.in/ViewRss.aspx?lang=2&reg=3", "IN", "Policy",
            ("pib.gov.in", "www.pib.gov.in", "archive.pib.gov.in", "static.pib.gov.in"), language="hi"),
-    Source("mofa-kr", "Ministry of Foreign Affairs · Republic of Korea",
-           "https://www.mofa.go.kr/www/brd/rss.do?brdId=302", "https://www.mofa.go.kr/eng/wpge/m_20360/contents.do",
-           "KR", "World", ("www.mofa.go.kr",), language="ko"),
     Source("agencia-brasil", "Agência Brasil", "https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml",
            "https://agenciabrasil.ebc.com.br/feed/", "BR", "World", ("agenciabrasil.ebc.com.br",),
            "publisher", language="pt"),
@@ -289,8 +286,6 @@ def read_official(source, checked_at):
                 url = un_article_url(node)
             # These official feeds still publish HTTP URLs for HTTPS pages.
             if source.id == "boj" and url.startswith("http://www.boj.or.jp/"):
-                url = "https://" + url.removeprefix("http://")
-            if source.id == "mofa-kr" and url.startswith("http://www.mofa.go.kr/"):
                 url = "https://" + url.removeprefix("http://")
             url = public_url(url)
             raw_date = date or element_text(node, "updated")

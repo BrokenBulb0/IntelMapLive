@@ -27,7 +27,7 @@ class NewsroomTests(unittest.TestCase):
             self.assertIn(continent, regions)
         sources = {source.id: source for source in newsroom.SOURCES}
         self.assertEqual(sources["pib-hi"].language, "hi")
-        self.assertEqual(sources["mofa-kr"].language, "ko")
+        self.assertEqual(sources["africanews-fr"].language, "fr")
         self.assertEqual(sources["agencia-brasil"].language, "pt")
         self.assertIsNotNone(newsroom.ADMIN_NOTICE.search("RIISA/RFQ 2026/27:169"))
         self.assertIsNotNone(newsroom.ADMIN_NOTICE.search("Fiji Development Bank Tender Result 03-12-2026"))
