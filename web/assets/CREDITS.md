@@ -4,6 +4,8 @@ The globe and its geographic assets are served locally.
 
 ## Geography
 
+National coverage markers use country label points from [Natural Earth 1:10m Admin 0 Countries](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/), v5.1.1, public domain. Where the label fell offshore (AG, GQ, NZ, ST, TT and VC), an interior point on the largest land polygon was used. Issuer names correspond to the [Diplomatic Pulse member list](https://diplomaticpulse.org/en/about/). These are publisher coverage markers.
+
 The land and boundary geometry derives from Natural Earth 1:110m, distributed through [World Atlas 2.0.2](https://github.com/topojson/world-atlas). Boundary lines describe the published cartographic dataset. The relief texture is a downsampled copy of [Natural Earth 1:50m Gray Earth with Shaded Relief and Ocean Bottom](https://naturalearth.s3.amazonaws.com/50m_raster/GRAY_50M_SR_OB.zip). [Natural Earth data is public domain](https://www.naturalearthdata.com/about/terms-of-use/).
 
 World Atlas distribution license

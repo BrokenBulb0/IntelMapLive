@@ -19,16 +19,18 @@ async function main() {
   const groups = new Map();
   for (const row of rows) {
     const language = row.original_language || row.language;
-    if (!connected.has(row.source_id) || row.translated || !models[language] || !row.title || row.title.length > 500) continue;
+    if (!connected.has(row.source_id) || row.translated || !Object.hasOwn(models,language) || !row.title || row.title.length > 500) continue;
     if (!groups.has(language)) groups.set(language, []);
     groups.get(language).push(row);
   }
   env.allowRemoteModels = process.env.INTELMAP_TRANSLATION_OFFLINE !== "1";
   if (process.env.INTELMAP_MODEL_CACHE) env.cacheDir = process.env.INTELMAP_MODEL_CACHE;
+  let translatedCount = 0;
   for (const [language, candidates] of groups) {
     const model = models[language];
-    const translator = await pipeline("translation", model, { dtype: "q8", device: "cpu" });
+    let translator;
     try {
+      translator = await pipeline("translation", model, { dtype: "q8", device: "cpu" });
       for (const row of candidates) {
         const input = language === "pt" ? ">>pt<< " + row.title : row.title;
         const [output] = await translator(input, { max_new_tokens: 160 });
@@ -39,15 +41,19 @@ async function main() {
         row.title = translated;
         row.translated = true;
         row.translation_model = model;
+        translatedCount++;
       }
+    } catch (error) {
+      console.warn(`Translation interrupted for ${language}. Keeping remaining original headlines. ${error.message}`);
+      process.exitCode = 1;
     } finally {
-      await translator.dispose();
+      await translator?.dispose();
     }
   }
   const temporary = path + ".translated.tmp";
   await writeFile(temporary, JSON.stringify(feed, null, 2) + "\n", "utf8");
   await rename(temporary, path);
-  process.stdout.write(`Translated ${[...groups.values()].reduce((sum, group) => sum + group.length, 0)} headlines in ${groups.size} language(s).\n`);
+  process.stdout.write(`Translated ${translatedCount} headlines.\n`);
 }
 
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

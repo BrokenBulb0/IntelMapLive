@@ -1,6 +1,8 @@
 **
 !Dockerfile
 !newsroom.py
+!national.py
+!local_publishers.py
 !earthquakes.py
 !conflicts.py
 !telegram_desk.py
@@ -8,3 +10,5 @@
 !web/**
 !editorial/
 !editorial/posts.json
+!editorial/statement-hosts.json
+!editorial/national-addresses.json

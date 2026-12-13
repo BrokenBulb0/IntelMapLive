@@ -24,6 +24,8 @@ from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 from earthquakes import earthquake_snapshot
+import national
+from local_publishers import LOCAL_PUBLISHERS
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -55,6 +57,8 @@ JURISDICTIONS = {
     "EUROPE": ("Europe", "Europe", 54, 16),
     "GLOBAL": ("Global", "Global", None, None),
 }
+JURISDICTIONS.update({code: (row["name"], row["region"], row["latitude"], row["longitude"])
+                      for code, row in national.COUNTRIES.items()})
 
 @dataclass(frozen=True)
 class Source:
@@ -74,8 +78,13 @@ UN_RSS = "https://news.un.org/feed/subscribe/en/news"
 UN_SECTIONS = {"un-aid": ("humanitarian-aid", "Humanitarian aid"),
                "un-peace": ("peace-and-security", "Peace and security")}
 UN_REGIONS = {"AFRICA": "africa", "MIDEAST": "middle-east", "EUROPE": "europe"}
+LOCAL = {item["id"]: item for item in LOCAL_PUBLISHERS}
 
 SOURCES = (
+    Source(national.SOURCE_ID, "Diplomatic Pulse", national.INDEX, national.ABOUT, "GLOBAL",
+           "Diplomacy", tuple(sorted(set(national.HOSTS.values()))), language="mul"),
+    *(Source(row["id"], row["name"], row["feed"], row["url"], row["jurisdiction"],
+             row["topic"], row["hosts"], kind=row["kind"], language=row["language"]) for row in LOCAL_PUBLISHERS),
     *(Source(key, "UN News · " + topic, f"{UN_RSS}/topic/{slug}/feed/rss.xml",
              f"https://news.un.org/en/news/topic/{slug}", "GLOBAL", topic, ("news.un.org",), "publisher")
       for key, (slug, topic) in UN_SECTIONS.items()),
@@ -147,7 +156,7 @@ def download(url, max_bytes=MAX_BYTES):
         raise ValueError("Invalid download size limit")
     request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/atom+xml, application/rss+xml, application/xml, application/geo+json, application/json, */*;q=0.5"})
     try:
-        with urlopen(request, timeout=15) as reply:
+        with urlopen(request, timeout=45 if max_bytes > MAX_BYTES else 15) as reply:
             if urlsplit(reply.geturl()).scheme != "https":
                 raise ValueError("Insecure feed redirect")
             data = reply.read(max_bytes + 1)
@@ -287,7 +296,17 @@ def un_regional_articles(slug):
 
 
 def read_official(source, checked_at):
-    root = ET.fromstring(download(source.feed))
+    if source.id == national.SOURCE_ID:
+        statements = national.read(download(national.query_url(checked_at)), checked_at, public_url)
+        result = []
+        for code, (day, title, url, language) in statements.items():
+            entry = story(url, source.id, source.name, source.kind, title, "", day, code, source.topic,
+                          language=language)
+            entry.update(time_precision="day", report_type="statement", issuer=national.COUNTRIES[code]["name"],
+                         issuer_host=national.HOSTS[code], collected_at=checked_at)
+            result.append(entry)
+        return result
+    root = ET.fromstring(download(source.feed).lstrip())
     records = {}
     nodes = list(root.iterfind(".//{*}item")) + list(root.iterfind(".//{*}entry"))
     for index, node in enumerate(nodes):
@@ -337,6 +356,10 @@ def read_official(source, checked_at):
             summary = ""
         entry = story(url, source.id, source.name, source.kind, title, summary, published,
                       source.jurisdiction, source.topic, time_basis, source.language)
+        if source.id in LOCAL:
+            publisher = LOCAL[source.id]
+            entry.update(role=publisher["role"], license=publisher["license"], terms_url=publisher["terms"],
+                         author=element_text(node, "creator")[:160])
         entry["media_links"] = media_feed_links(node)
         if len(published) == 10:
             entry["time_precision"] = "day"
@@ -420,6 +443,10 @@ def read_editorial(path, checked_at):
         raise ValueError("Expected a list of at most 100 editorial posts")
     result = {}
     for index, record in enumerate(records):
+        # Older private inboxes can contain Telegram submissions. Only publisher
+        # records are eligible for the public edition.
+        if isinstance(record, dict) and record.get("kind") == "telegram":
+            continue
         try:
             item = editorial_story(record)
         except (ValueError, TypeError, OverflowError) as error:
@@ -431,7 +458,7 @@ def read_editorial(path, checked_at):
     return list(result.values())
 
 
-def build_snapshot(previous, editorial, checked_at):
+def build_snapshot(previous, editorial, checked_at, archive=None):
     prior_sources = {src["id"]: src for src in previous.get("sources", [])}
     prior_items = {}
     for parent in previous.get("items", []):
@@ -442,13 +469,28 @@ def build_snapshot(previous, editorial, checked_at):
     un_stories = {}
     # Source order is fixed. Return at most PER_SOURCE from each automatic feed.
     with ThreadPoolExecutor(max_workers=len(SOURCES)) as pool:
-        futures = [(src, pool.submit(read_official, src, checked_at)) for src in SOURCES]
+        futures = []
+        for src in SOURCES:
+            prior = prior_sources.get(src.id, {})
+            if src.id in LOCAL or src.id == national.SOURCE_ID:
+                last = prior.get("checked_at")
+                if last and prior.get("status") == "ok" and 0 <= (
+                        datetime.fromisoformat(checked_at.replace("Z", "+00:00")) -
+                        datetime.fromisoformat(last.replace("Z", "+00:00"))).total_seconds() < 3600:
+                    retained = [item for item in prior_items.values() if item["source_id"] == src.id]
+                    if retained:
+                        items.update((item["id"], item) for item in retained)
+                        sources.append(prior)
+                        continue
+            futures.append((src, pool.submit(read_official, src, checked_at)))
         regional_futures = {}
         if any(src.id in UN_SECTIONS for src in SOURCES):
             regional_futures = {code: pool.submit(un_regional_articles, slug) for code, slug in UN_REGIONS.items()}
         for src, future in futures:
             try:
                 rows = future.result()
+                if src.id == national.SOURCE_ID:
+                    rows = national.preserve_missing(rows, prior_items.values())
                 updated = checked_at
                 status = "ok"
             except (OSError, ValueError, ET.ParseError, subprocess.SubprocessError) as error:
@@ -473,6 +515,8 @@ def build_snapshot(previous, editorial, checked_at):
             sources.append({"id": src.id, "name": src.name, "url": src.url, "kind": src.kind,
                             "language": src.language, "status": status, "checked_at": checked_at,
                             "updated_at": updated, "latest_item_at": latest_item_at})
+            if src.id in LOCAL or src.id == national.SOURCE_ID:
+                sources[-1]["cadence"] = "Hourly when scheduled checks succeed"
             if src.id in UN_SECTIONS:
                 for row in rows:
                     un_stories.setdefault(row["id"], {})[src.id] = (row, status)
@@ -505,11 +549,30 @@ def build_snapshot(previous, editorial, checked_at):
         items[story_id] = row
     last_success = max((s["updated_at"] for s in sources if s["updated_at"]), default=None)
     curated_sources = {}
+    if archive is not None and archive.exists():
+        for code, address in national.addresses(archive, checked_at):
+            name = national.COUNTRIES[code]["name"]
+            publisher = {"SR": "Government of Suriname", "MY": "Ministry of Foreign Affairs of Malaysia"}.get(code, "United Nations")
+            source_id = national.ARCHIVE_ID + "-" + urlsplit(address["url"]).hostname
+            row = story(address["url"], source_id, publisher, "official",
+                        f"{name} at the 81st UN General Debate",
+                        f'{address["speaker"]} ({address["role"]}) represented {name} at the General Assembly.',
+                        address["published_at"], code, "Diplomacy",
+                        time_basis="statement_date" if code in ("LT", "DM") else "published")
+            row.update(time_precision="day", report_type="statement", archive=True, issuer=name,
+                       role="National delegation to the UN General Assembly")
+            items[row["id"]] = row
+            curated_sources[source_id] = {
+                "id": source_id, "name": publisher, "kind": "official",
+                "url": "https://" + urlsplit(address["url"]).hostname, "status": "curated",
+                "cadence": "Reviewed archive from September 2026"}
     for item in editorial:
+        if item["kind"] != "publisher":
+            continue
         items[item["id"]] = item
         source_id = item["source_id"]
         if source_id not in curated_sources:
-            home = item["url"].rsplit("/", 1)[0] if item["kind"] == "telegram" else "https://" + urlsplit(item["url"]).netloc
+            home = "https://" + urlsplit(item["url"]).netloc
             curated_sources[source_id] = {"id": source_id, "name": item["source_name"], "kind": item["kind"],
                                           "url": home, "status": "curated"}
     groups = {}
@@ -580,7 +643,7 @@ def refresh():
             try:
                 curated = read_editorial(EDITORIAL, checked)
                 curated += read_editorial(ROOT / ".intelmap" / "telegram-posts.json", checked)
-                manifest = build_snapshot(read_snapshot(FEED), curated, checked)
+                manifest = build_snapshot(read_snapshot(FEED), curated, checked, ROOT / "editorial/national-addresses.json")
                 write_snapshot(FEED, manifest)
             finally:
                 catalogue = quakes.result()
@@ -591,7 +654,8 @@ def refresh():
         LOG.info("%s: %s", source["name"], source["status"])
     LOG.info("%s stories, %s USGS earthquakes (%s)", len(manifest["items"]), len(catalogue["items"]), catalogue["status"])
     LOG.info("%s recent UCDP conflict events (%s, release %s)", len(conflicts["items"]), conflicts["status"], conflicts["release_version"] or "unknown")
-    return all(src["status"] in {"ok", "curated"} for src in manifest["sources"]) and catalogue["status"] == "ok"
+    return (all(src["status"] in {"ok", "curated"} for src in manifest["sources"])
+            and catalogue["status"] == "ok" and conflicts["status"] == "ok")
 
 
 class SiteHandler(SimpleHTTPRequestHandler):

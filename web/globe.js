@@ -104,6 +104,13 @@ function makeGroups(items, kind) {
   return [...groups.values()];
 }
 
+function markerSize(group) {
+  if (group.kind === 'conflict' && group.items.length > 1) {
+    return clamp(8 + Math.log2(group.items.length) * 1.4, 10, 18);
+  }
+  return group.kind === 'report' ? 6 : 7;
+}
+
 function mergeConflictPoints(entries, key) {
   const count = entries.reduce((sum, entry) => sum + entry.group.items.length, 0);
   const items = entries.flatMap(entry => entry.group.items)
@@ -326,7 +333,7 @@ export function createGlobe(container, { onSelect = () => {}, onEarthquakeSelect
   const canvas = createSurface();
   canvas.tabIndex = 0;
   canvas.setAttribute('role', 'group');
-  canvas.setAttribute('aria-label', 'Interactive three-dimensional globe. Drag to rotate. Plus and minus zoom. Numbered conflict clusters zoom to event detail. Brackets cycle mapped reports, UCDP conflict events, and visible earthquakes. Enter opens the selected item. Home resets the view.');
+  canvas.setAttribute('aria-label', 'Interactive globe. Drag or use arrow keys to rotate. Plus and minus zoom. Use brackets to move between map points. Enter opens details and the list of records at that point. Home resets the view.');
   canvas.style.cssText = 'position:absolute;inset:0;z-index:1;display:block;width:100%;height:100%;touch-action:pinch-zoom;cursor:grab;';
   container.append(canvas);
   const status = document.createElement('span');
@@ -463,23 +470,43 @@ export function createGlobe(container, { onSelect = () => {}, onEarthquakeSelect
         if (!bins.has(key)) bins.set(key, {entries:[],x:size * 1.5 * rq,y:size * Math.sqrt(3) * (rr + rq / 2)});
         bins.get(key).entries.push(point);
       }
-      let conflictsAtScale = [];
+      const conflictsAtScale = [];
       for (const [key, bucket] of bins) {
         const count = bucket.entries.reduce((sum, point) => sum + point.group.items.length, 0);
         if (count < 2) conflictsAtScale.push(bucket.entries[0]);
         else conflictsAtScale.push({...mergeConflictPoints(bucket.entries, key),x:bucket.x,y:bucket.y});
       }
-      points = [...otherPoints, ...conflictsAtScale];
+      // Only the numbered aggregates may move. Individual event coordinates stay fixed.
+      points = [...otherPoints, ...conflictsAtScale.filter(point => !point.group.cluster)];
+      for (const point of conflictsAtScale.filter(point => point.group.cluster)) {
+        const size = markerSize(point.group);
+        const {x,y} = point;
+        let best = -Infinity;
+        for (let offset = 0; offset <= 24 && best < 0; offset += 6) {
+          for (let step = 0; step < (offset ? 12 : 1); step++) {
+            const px = x + offset * Math.cos(step * Math.PI / 6);
+            const py = y + offset * Math.sin(step * Math.PI / 6);
+            let gap = Math.min(px,width-px,py,height-py) - size - 2;
+            gap = Math.min(gap,radius - Math.hypot(px-cx,py-cy));
+            for (const other of points) {
+              gap = Math.min(gap,Math.hypot(px-other.x,py-other.y) - size - markerSize(other.group) - 4);
+              if (gap <= best) break;
+            }
+            if (gap > best) { best = gap; point.x = px; point.y = py; }
+          }
+        }
+        points.push(point);
+      }
     }
     const occupied = [];
-    ctx.font = 'bold 10px ui-monospace, Menlo, monospace';
+    ctx.font = '600 11px ui-monospace, Menlo, monospace';
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     const order = [...points].sort((a, b) =>
       Number(b.group.key === hovered?.key || b.group === selection) - Number(a.group.key === hovered?.key || a.group === selection));
     for (const { group, x, y } of order) {
       const active = group === selection || group.key === hovered?.key;
       const seismic = group.kind === 'earthquake';
-      if (seismic && !active) continue;
+      if ((seismic || group.cluster) && !active) continue;
       let label = group.label.toLocaleUpperCase();
       if (seismic) {
         const quake = group.items.find(item => group === selection && item.id === selectedId) || group.items[0];
@@ -488,67 +515,64 @@ export function createGlobe(container, { onSelect = () => {}, onEarthquakeSelect
         label = group.cluster ? 'EVENTS · ' + group.clusterCount : 'CONFLICT · ' + label;
       }
       if (!group.cluster && group.items.length > 1) label += ' · ' + group.items.length;
-      const w = Math.ceil(ctx.measureText(label).width) + 12, h = 17;
-      const left = x + 10 + w > width - 8 ? x - w - 10 : x + 10;
-      const top = y - h / 2;
-      const overlaps = occupied.some(box => left < box.x + box.w + 3 && left + w > box.x - 3 && top < box.y + box.h + 3 && top + h > box.y - 3);
-      if (!active && (occupied.length >= 5 || overlaps || Math.hypot(x - cx, y - cy) > radius * 0.89)) continue;
-      const coversConflictMarker = points.some(point => {
-        if (point.group.kind !== 'conflict') return false;
-        const markerRadius = point.group.cluster ? 19 : 9;
-        return point.x + markerRadius > left && point.x - markerRadius < left + w
-          && point.y + markerRadius > top && point.y - markerRadius < top + h;
-      });
-      if (!active && coversConflictMarker) continue;
-      if (left < 4 || top < 3 || top + h > height - 3) continue;
-      ctx.fillStyle = seismic ? '#194c50' : active ? '#713c24' : 'rgba(13,30,36,.88)';
+      if (!active && (occupied.length >= 5 || Math.hypot(x - cx, y - cy) > radius * 0.89)) continue;
+      const w = Math.ceil(ctx.measureText(label).width) + 12, h = 19;
+      const gap = markerSize(group) + (active ? 9 : 5);
+      const candidates = [[x + gap, y - h / 2], [x - gap - w, y - h / 2],
+        [x - w / 2, y - gap - h], [x - w / 2, y + gap]];
+      const inside = candidates.filter(([left, top]) => left >= 3 && left + w <= width - 3 && top >= 3 && top + h <= height - 3);
+      const position = inside.find(([left, top]) => {
+        if (occupied.some(box => left < box.x + box.w + 3 && left + w > box.x - 3
+          && top < box.y + box.h + 3 && top + h > box.y - 3)) return false;
+        return !points.some(point => {
+          const r = markerSize(point.group) + 2;
+          return point.x + r > left && point.x - r < left + w && point.y + r > top && point.y - r < top + h;
+        });
+      }) || (active && inside[0]);
+      if (!position) continue;
+      const [left, top] = position;
+      ctx.fillStyle = '#101f27';
       ctx.fillRect(left, top, w, h);
-      ctx.strokeStyle = seismic ? '#72ddd1' : active ? '#e6a476' : 'rgba(136,162,160,.57)';
+      ctx.strokeStyle = active ? '#f2f6f4' : '#839a9e';
       ctx.lineWidth = 0.7; ctx.strokeRect(left + 0.5, top + 0.5, w - 1, h - 1);
-      ctx.fillStyle = active ? '#fff3df' : '#e2e6dc';
-      ctx.fillText(label, left + 6, y + 0.5);
+      ctx.fillStyle = '#f2f6f4';
+      ctx.fillText(label, left + 6, top + h / 2);
       occupied.push({ x:left, y:top, w, h });
     }
-    for (const { group, x, y } of points) {
+    // Draw focused markers last so neighbors cannot obscure the selection.
+    const normal = points.filter(({group}) => group !== selection && group.key !== hovered?.key);
+    const focused = points.filter(({group}) => group === selection || group.key === hovered?.key);
+    for (const { group, x, y } of [...normal, ...focused]) {
       const active = group === selection || group.key === hovered?.key;
-      if (group.kind === 'earthquake') {
-        const size = active ? 8 : 5.5;
+      const size = markerSize(group);
+      if (active) {
         ctx.beginPath();
+        ctx.arc(x, y, size + 5, 0, Math.PI * 2);
+        ctx.lineWidth = 4; ctx.strokeStyle = '#0a141b'; ctx.stroke();
+        ctx.lineWidth = 1.8; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+      }
+      ctx.beginPath();
+      if (group.kind === 'earthquake') {
         ctx.moveTo(x, y - size); ctx.lineTo(x + size, y);
         ctx.lineTo(x, y + size); ctx.lineTo(x - size, y); ctx.closePath();
-        ctx.fillStyle = active ? '#bdfff3' : '#72ddd1'; ctx.fill();
-        ctx.lineWidth = 1.6; ctx.strokeStyle = '#123b42'; ctx.stroke();
-        continue;
+        ctx.fillStyle = '#70ebde';
+      } else if (group.kind === 'conflict' && group.items.length === 1) {
+        ctx.moveTo(x, y - size); ctx.lineTo(x + size, y + size * 0.75);
+        ctx.lineTo(x - size, y + size * 0.75); ctx.closePath();
+        ctx.fillStyle = '#ff8b85';
+      } else {
+        ctx.arc(x, y, size, 0, Math.PI * 2);
+        ctx.fillStyle = group.kind === 'report' ? '#ffb575' : '#762d3a';
       }
-      if (group.kind === 'conflict') {
-        if (group.cluster || group.items.length > 1) {
-          const count = group.clusterCount || group.items.length;
-          const size = clamp(7 + Math.log2(count) * 1.15, 9, 15);
-          ctx.beginPath(); ctx.arc(x, y, size + 3, 0, Math.PI * 2);
-          ctx.fillStyle = active ? 'rgba(255,116,111,.18)' : 'rgba(255,116,111,.11)'; ctx.fill();
-          ctx.beginPath(); ctx.arc(x, y, size, 0, Math.PI * 2);
-          ctx.fillStyle = active ? '#a63e4a' : 'rgba(112,39,53,.94)'; ctx.fill();
-          ctx.lineWidth = active ? 1.7 : 1.2; ctx.strokeStyle = active ? '#ffd2cc' : '#ff928b'; ctx.stroke();
-          ctx.font = '700 8px ui-monospace, Menlo, monospace';
-          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff3ed';
-          ctx.fillText(count > 999 ? '999+' : String(count), x, y + 0.5);
-          continue;
-        }
-        const size = active ? 8 : 6;
-        ctx.beginPath();
-        ctx.moveTo(x, y - size); ctx.lineTo(x + size * 0.8, y + size * 0.65);
-        ctx.lineTo(x - size * 0.8, y + size * 0.65); ctx.closePath();
-        ctx.fillStyle = active ? '#ffc1bf' : '#ff746f'; ctx.fill();
-        ctx.lineWidth = 1.4; ctx.strokeStyle = '#511f28'; ctx.stroke();
-        continue;
+      ctx.fill();
+      ctx.strokeStyle = '#10212a'; ctx.lineWidth = 3.5; ctx.stroke();
+      ctx.strokeStyle = group.kind === 'conflict' ? '#ffb1ab' : group.kind === 'earthquake' ? '#b2fff3' : '#ffcc9e';
+      ctx.lineWidth = 1.3; ctx.stroke();
+      if (group.kind === 'conflict' && group.items.length > 1) {
+        ctx.font = '700 11px ui-monospace, Menlo, monospace';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff7f4';
+        ctx.fillText(String(group.items.length), x, y + 0.5, size * 2 - 3);
       }
-      ctx.beginPath(); ctx.arc(x, y, active ? 11 : 8, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(234,147,86,.15)'; ctx.fill();
-      ctx.strokeStyle = active ? '#ffd2a0' : 'rgba(245,176,111,.64)';
-      ctx.lineWidth = active ? 1.25 : 0.8; ctx.stroke();
-      ctx.beginPath(); ctx.arc(x, y, active ? 4.8 : 3.8, 0, Math.PI * 2);
-      ctx.fillStyle = '#f0a165'; ctx.fill(); ctx.lineWidth = 1.1;
-      ctx.strokeStyle = '#ffe6be'; ctx.stroke();
     }
   }
 
@@ -585,6 +609,7 @@ export function createGlobe(container, { onSelect = () => {}, onEarthquakeSelect
   }
 
   function reset() {
+    selection = null; selectedId = null;
     flight = null; hovered = null; Object.assign(view, INITIAL_VIEW);
     refreshGroups();
     invalidate();
@@ -612,6 +637,7 @@ export function createGlobe(container, { onSelect = () => {}, onEarthquakeSelect
   function selectKind(kind, id, options) {
     const group = groups.find(entry => entry.kind === kind && entry.items.some(item => item.id === id));
     selectItem(group, id, options);
+    return group?.items || [];
   }
 
   function setLayer(kind, items) {
@@ -644,10 +670,10 @@ export function createGlobe(container, { onSelect = () => {}, onEarthquakeSelect
   function hit(event) {
     const box = canvas.getBoundingClientRect();
     const x = event.clientX - box.left, y = event.clientY - box.top;
-    let distance = 20, best = null;
+    let distance = Infinity, best = null;
     for (const p of points) {
       const delta = Math.hypot(x - p.x, y - p.y);
-      const tolerance = p.group.cluster ? 20 : 14;
+      const tolerance = Math.max(markerSize(p.group) + 4, event.pointerType === 'touch' ? 22 : 14);
       if (delta <= tolerance && delta < distance) { distance = delta; best = p.group; }
     }
     return best;
@@ -682,9 +708,8 @@ export function createGlobe(container, { onSelect = () => {}, onEarthquakeSelect
     drag = null; canvas.style.cursor = 'grab';
     if (wasMoved) invalidate();
     if (group) {
-      const current = group === selection ? group.items.findIndex(item => item.id === selectedId) : -1;
-      const item = group.items[(current + 1) % group.items.length];
-      selectItem(group, item.id); openSelection();
+      if (group !== selection) selectItem(group, group.items[0].id);
+      openSelection();
     }
   }
   listen('pointerup', event => endDrag(event, true));
@@ -704,19 +729,19 @@ export function createGlobe(container, { onSelect = () => {}, onEarthquakeSelect
     else if (event.key === '-') zoomBy(1 / 1.2);
     else if (event.key === 'Home') reset();
     else if (event.key === '[' || event.key === ']') {
-      const entries = groups.flatMap(group => group.items.map(item => ({ group, item })));
-      if (!entries.length) { status.textContent = 'No mapped reports or events.'; return; }
-      const i = entries.findIndex(({ group, item }) => group === selection && item.id === selectedId);
+      if (!groups.length) { status.textContent = 'No mapped reports or events.'; return; }
+      const i = groups.indexOf(selection);
       const direction = event.key === ']' ? 1 : -1;
-      const next = i < 0 ? (direction > 0 ? 0 : entries.length - 1) : (i + direction + entries.length) % entries.length;
-      const { group, item } = entries[next];
+      const next = i < 0 ? (direction > 0 ? 0 : groups.length - 1) : (i + direction + groups.length) % groups.length;
+      const group = groups[next], item = group.items[0];
       selectItem(group, item.id, { center: true });
       const description = group.kind === 'earthquake'
-        ? 'USGS earthquake. ' + (item.title || item.place || 'Epicenter')
+        ? 'USGS earthquake. ' + item.title + ', ' + item.occurred_at
         : group.kind === 'conflict'
-          ? 'UCDP conflict event. ' + (item.conflict_name || group.label)
+          ? ['UCDP conflict event', item.country, item.where_description || item.admin1, item.date_end, item.conflict_name].filter(Boolean).join(', ')
           : group.label + '. ' + item.title;
-      status.textContent = description + '. Press Enter to open.';
+      const count = group.items.length > 1 ? group.items.length + ' records at this point. ' : '';
+      status.textContent = 'Point ' + (next + 1) + ' of ' + groups.length + '. ' + count + description + '. Press Enter to open.';
     } else if (event.key === 'Enter' && selection) openSelection();
     else return;
     event.preventDefault();

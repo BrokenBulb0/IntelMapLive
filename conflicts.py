@@ -36,33 +36,41 @@ def _download(download, url, max_bytes=None):
         return download(url)
 
 
-def _release(download):
+def _monthly_version(version):
+    match = re.fullmatch(r"([0-9]{2})\.0\.(0?[1-9]|1[0-2])", version or "")
+    return tuple(map(int, match.groups())) if match else None
+
+
+def _release(download, previous_version):
     page = _download(download, CATALOGUE_URL)
     if isinstance(page, bytes):
         page = page.decode("utf-8", errors="replace")
     candidates = []
     for path, version in RELEASE_LINK.findall(page):
-        parts = tuple(int(part) for part in version.split("_"))
-        # UCDP's monthly files have the form year_0_month; quarterly files have four parts.
-        if len(parts) == 3 and parts[1] == 0:
+        version = version.replace("_", ".")
+        parts = _monthly_version(version)
+        if parts:
             candidates.append((parts, version, urljoin(CATALOGUE_URL, path)))
     if not candidates:
         raise ValueError("UCDP monthly candidate release link was not found")
-    _, version, url = max(candidates)
+    parts, version, url = max(candidates)
+    prior = _monthly_version(previous_version)
+    if prior and parts < prior:
+        raise ValueError("UCDP returned an older release")
     host = urlsplit(url)
     if host.scheme != "https" or host.hostname != "ucdp.uu.se":
         raise ValueError("Unexpected UCDP release host")
-    return version.replace("_", "."), url
+    return version, url
 
 
-def _number(value, *, integer=False):
+def _number(value, *, integer=False, minimum=0, maximum=math.inf):
     if value is None or not str(value).strip():
         return None
     try:
         number = float(value)
     except (TypeError, ValueError, OverflowError):
         return None
-    if not math.isfinite(number) or number < 0 or (integer and not number.is_integer()):
+    if not math.isfinite(number) or not minimum <= number <= maximum or (integer and not number.is_integer()):
         return None
     return int(number) if integer else number
 
@@ -100,10 +108,11 @@ def _references(value):
 
 def _event(row, checked_day, floor):
     start, end = _date(row.get("date_start")), _date(row.get("date_end"))
-    if not start or not end or end < floor or end > checked_day:
+    if not start or not end or start > end or end < floor or end > checked_day:
         return None
-    lat, lon = _number(row.get("latitude")), _number(row.get("longitude"))
-    if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+    lat = _number(row.get("latitude"), minimum=-90, maximum=90)
+    lon = _number(row.get("longitude"), minimum=-180, maximum=180)
+    if lat is None or lon is None:
         return None
     identifier = (row.get("id") or "").strip()
     if not identifier.isdigit():
@@ -142,7 +151,7 @@ def _event(row, checked_day, floor):
 def conflict_snapshot(previous, checked_at, download):
     """Load the newest official monthly CSV and retain a recent, mapped event window."""
     try:
-        version, release_url = _release(download)
+        version, release_url = _release(download, previous.get("release_version"))
         raw = _download(download, release_url, MAX_CSV_BYTES)
         if not isinstance(raw, (bytes, bytearray)):
             raise ValueError("UCDP returned an invalid CSV body")
@@ -156,21 +165,27 @@ def conflict_snapshot(previous, checked_at, download):
         checked_day_text = checked_day.isoformat()
         floor = (checked_day - timedelta(days=WINDOW_DAYS)).isoformat()
         items = []
-        row_count = 0
-        for row in reader:
-            row_count += 1
+        identifiers = set()
+        for row_count, row in enumerate(reader, start=1):
             if row_count > MAX_EVENTS:
                 raise ValueError("UCDP candidate release has too many rows")
+            identifier = (row["id"] or "").strip()
+            if identifier.isdigit():
+                numeric_id = int(identifier)
+                if numeric_id in identifiers:
+                    raise ValueError("UCDP candidate release has duplicate event IDs")
+                identifiers.add(numeric_id)
             event = _event(row, checked_day_text, floor)
             if event:
                 items.append(event)
-        if row_count == 0:
-            raise ValueError("UCDP candidate release is empty")
+        if not items:
+            raise ValueError("UCDP candidate release has no usable events in the mapped window")
         items.sort(key=lambda event: (event["date_end"], int(event["id"])), reverse=True)
-        event_dates = [event["date_end"] for event in items]
-        coverage_from = min(event_dates) if event_dates else None
-        coverage_to = max(event_dates) if event_dates else None
+        coverage_from = items[-1]["date_end"]
+        coverage_to = items[0]["date_end"]
         status, source_updated = "ok", checked_at
+        if version == previous.get("release_version") and items == previous.get("items"):
+            source_updated = previous.get("updated_at") or checked_at
     except (OSError, ValueError, TypeError, UnicodeError, csv.Error, ET.ParseError,
             subprocess.SubprocessError) as error:
         LOG.warning("UCDP candidate refresh failed: %s", error)

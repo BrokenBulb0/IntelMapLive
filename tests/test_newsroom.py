@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import newsroom
+from conflicts import CATALOGUE_URL
 from earthquakes import USGS_FEED, earthquake_snapshot
 
 
@@ -115,18 +116,39 @@ class NewsroomTests(unittest.TestCase):
             feed = root / "web/data/feed.json"
             inbox = root / ".intelmap/telegram-posts.json"
             inbox.parent.mkdir()
-            inbox.write_text(json.dumps([record]))
-            def download(url):
+            clipping = {**record, "kind": "telegram", "url": "https://t.me/GeoPWatch/7"}
+            inbox.write_text(json.dumps([clipping, record]))
+            ucdp_release = "https://ucdp.uu.se/downloads/candidateged/GEDEvent_v23_0_10.csv"
+            def download(url, max_bytes=None):
                 if url == USGS_FEED:
                     return json.dumps(catalogue())
+                if url == CATALOGUE_URL:
+                    return f'<a href="{ucdp_release}">October</a>'
+                if url == ucdp_release:
+                    return (b"id,type_of_violence,conflict_name,side_a,side_b,latitude,longitude,country,region,"
+                            b"date_start,date_end,date_prec,where_prec,best,low,high\n"
+                            b"17,1,Fixture conflict,A,B,-9,-39,Example,Americas,2023-10-14,2023-10-15,2,1,4,2,7\n")
                 return rss
             with patch.multiple(newsroom, ROOT=root, FEED=feed, EDITORIAL=root / "batch.json", SOURCES=(source,)), patch.object(newsroom, "utc_string", return_value=STAMP):
                 with patch.object(newsroom, "download", side_effect=download):
                     self.assertTrue(newsroom.refresh())
                 original = json.loads(feed.read_text())
+                self.assertNotIn("t.me/", json.dumps(original))
+                self.assertFalse(any(source["kind"] == "telegram" for source in original["sources"]))
                 lead, = original["items"]
                 self.assertEqual(lead["sectors"], ["Finance"])
                 self.assertEqual(lead["coverage"][0]["url"], record["url"])
+                conflict_path = feed.with_name("conflicts.json")
+                self.assertEqual(json.loads(conflict_path.read_text())["status"], "ok")
+                def partial_download(url, **kwargs):
+                    if url == CATALOGUE_URL:
+                        raise OSError("UCDP offline")
+                    return download(url, **kwargs)
+                with patch.object(newsroom, "download", side_effect=partial_download):
+                    self.assertFalse(newsroom.refresh())
+                self.assertEqual(json.loads(conflict_path.read_text())["status"], "stale")
+                self.assertEqual(json.loads(feed.with_name("earthquakes.json").read_text())["status"], "ok")
+                self.assertEqual(json.loads(feed.read_text())["sources"][0]["status"], "ok")
                 with patch.object(newsroom, "download", side_effect=OSError("offline fixture")):
                     self.assertFalse(newsroom.refresh())
                 latest = json.loads(feed.read_text())

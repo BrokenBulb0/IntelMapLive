@@ -1,0 +1,289 @@
+{
+  "BI": {
+    "url": "https://www.youtube.com/watch?v=CJEYdiX0FLE",
+    "published_at": "2026-09-23",
+    "speaker": "Evariste Ndayishimiye",
+    "role": "President",
+    "session": 81
+  },
+  "BJ": {
+    "url": "https://www.youtube.com/watch?v=UQqJpDLcVbw",
+    "published_at": "2026-09-28",
+    "speaker": "Marc Hermanne Gninadoou Araba",
+    "role": "Permanent Representative",
+    "session": 81
+  },
+  "BT": {
+    "url": "https://www.youtube.com/watch?v=Q9DOMNohiss",
+    "published_at": "2026-09-22",
+    "speaker": "Tshering Tobgay",
+    "role": "Prime Minister",
+    "session": 81
+  },
+  "CD": {
+    "url": "https://www.youtube.com/watch?v=Ask6M7eySMM",
+    "published_at": "2026-09-23",
+    "speaker": "Judith Suminwa Tuluka",
+    "role": "Prime Minister",
+    "session": 81
+  },
+  "CF": {
+    "url": "https://www.youtube.com/watch?v=rB3FB3o4vfk",
+    "published_at": "2026-09-23",
+    "speaker": "Faustin Archange Touadera",
+    "role": "Head of State",
+    "session": 81
+  },
+  "CR": {
+    "url": "https://www.youtube.com/watch?v=sgfdmW7vO6g",
+    "published_at": "2026-09-28",
+    "speaker": "Boris Vasir Marchegiani Carrero",
+    "role": "Permanent Representative",
+    "session": 81
+  },
+  "CU": {
+    "url": "https://www.youtube.com/watch?v=utivTYXBmoA",
+    "published_at": "2026-09-26",
+    "speaker": "Bruno Eduardo Rodríguez Parrilla",
+    "role": "Minister for Foreign Affairs",
+    "session": 81
+  },
+  "CV": {
+    "url": "https://www.youtube.com/watch?v=FBTdAVHSvw0",
+    "published_at": "2026-09-26",
+    "speaker": "Francisco Avelino Vieira de Carvalho",
+    "role": "Prime Minister",
+    "session": 81
+  },
+  "DM": {
+    "url": "https://webtv.un.org/en/asset/k1a/k1at8nkn61",
+    "published_at": "2026-09-22",
+    "speaker": "Sylvanie Burton",
+    "role": "President",
+    "session": 81
+  },
+  "ET": {
+    "url": "https://www.youtube.com/watch?v=vV3GjZxQZCQ",
+    "published_at": "2026-09-23",
+    "speaker": "Taye Atskeselassie Amde",
+    "role": "President",
+    "session": 81
+  },
+  "GD": {
+    "url": "https://www.youtube.com/watch?v=az2T7B-TQyI",
+    "published_at": "2026-09-28",
+    "speaker": "Ingrid Jackson",
+    "role": "Permanent Representative",
+    "session": 81
+  },
+  "GW": {
+    "url": "https://www.youtube.com/watch?v=olAWk2fcY6g",
+    "published_at": "2026-09-25",
+    "speaker": "Ilídio Vieira Té",
+    "role": "Prime Minister",
+    "session": 81
+  },
+  "HN": {
+    "url": "https://www.youtube.com/watch?v=87iCbMuugfU",
+    "published_at": "2026-09-23",
+    "speaker": "Nasry Juan Asfura Zablah",
+    "role": "President",
+    "session": 81
+  },
+  "HT": {
+    "url": "https://www.youtube.com/watch?v=2ecNN-Z4EJA",
+    "published_at": "2026-09-25",
+    "speaker": "Alix Didier Fils-Aimé",
+    "role": "Prime Minister",
+    "session": 81
+  },
+  "KG": {
+    "url": "https://www.youtube.com/watch?v=suR3k5gYq4k",
+    "published_at": "2026-09-22",
+    "speaker": "Sadyr Zhaparov",
+    "role": "President",
+    "session": 81
+  },
+  "KH": {
+    "url": "https://www.youtube.com/watch?v=hayZh-vWtsQ",
+    "published_at": "2026-09-26",
+    "speaker": "Sokhonn Prak",
+    "role": "Deputy Prime Minister",
+    "session": 81
+  },
+  "KM": {
+    "url": "https://www.youtube.com/watch?v=W8DCTH_sqvI",
+    "published_at": "2026-09-24",
+    "speaker": "Azali Assoumani",
+    "role": "President",
+    "session": 81
+  },
+  "KP": {
+    "url": "https://www.youtube.com/watch?v=dacWSO5scIk",
+    "published_at": "2026-09-28",
+    "speaker": "Kim Son Gyong",
+    "role": "Vice Minister for Foreign Affairs",
+    "session": 81
+  },
+  "KW": {
+    "url": "https://www.youtube.com/watch?v=C-xyLYjnEP4",
+    "published_at": "2026-09-24",
+    "speaker": "Sheikh Sabah Al-Khaled Al-Hamad Al-Mubarak Al-Sabah",
+    "role": "Crown Prince",
+    "session": 81
+  },
+  "KZ": {
+    "url": "https://www.youtube.com/watch?v=3xKgJBbzz7E",
+    "published_at": "2026-09-25",
+    "speaker": "Mukhtar Tileuberdi",
+    "role": "Minister for Foreign Affairs",
+    "session": 81
+  },
+  "LB": {
+    "url": "https://www.youtube.com/watch?v=GtP06obtZaE",
+    "published_at": "2026-09-25",
+    "speaker": "Nawaf Salam",
+    "role": "President of the Council of Ministers",
+    "session": 81
+  },
+  "LT": {
+    "url": "https://estatements.un.org/estatements/10.0010/20260922090000000/hgrWPPAwgchfQnh/TNbrJbNjsNCmGcr_nyc_en.pdf",
+    "published_at": "2026-09-22",
+    "speaker": "Gitanas Nausėda",
+    "role": "President",
+    "session": 81
+  },
+  "MC": {
+    "url": "https://www.youtube.com/watch?v=rSR4N0q4dw4",
+    "published_at": "2026-09-25",
+    "speaker": "Christophe Mirmand",
+    "role": "Minister of State",
+    "session": 81
+  },
+  "MH": {
+    "url": "https://www.youtube.com/watch?v=d8vsUIpTdcg",
+    "published_at": "2026-09-25",
+    "speaker": "Hilda Heine",
+    "role": "President",
+    "session": 81
+  },
+  "ML": {
+    "url": "https://www.youtube.com/watch?v=h_HqdtA08Cg",
+    "published_at": "2026-09-28",
+    "speaker": "Abdoulaye Diop",
+    "role": "Foreign Minister",
+    "session": 81
+  },
+  "MR": {
+    "url": "https://www.youtube.com/watch?v=FOe5-WJKQXo",
+    "published_at": "2026-09-25",
+    "speaker": "Mohamed Salem Merzoug",
+    "role": "Foreign Minister",
+    "session": 81
+  },
+  "MU": {
+    "url": "https://www.youtube.com/watch?v=DXHHyPaKNwI",
+    "published_at": "2026-09-25",
+    "speaker": "Dhananjay Ramful",
+    "role": "Foreign Minister",
+    "session": 81
+  },
+  "MW": {
+    "url": "https://www.youtube.com/watch?v=GX1q_r3OBlY",
+    "published_at": "2026-09-28",
+    "speaker": "George Chapatula Chaponda",
+    "role": "Foreign Minister",
+    "session": 81
+  },
+  "MY": {
+    "url": "https://www.kln.gov.my/web/usa_un-new-york/post/statement-general-debate-of-the-81-st-session-of-the-united-nations-general-assembly-new-york-26-september-2026-theme-restoring-trust-managing-transformation-a-united-nations-that-delivers-for-all",
+    "published_at": "2026-09-26",
+    "speaker": "Mohamad Hasan",
+    "role": "Minister for Foreign Affairs",
+    "session": 81
+  },
+  "NA": {
+    "url": "https://www.youtube.com/watch?v=WnSyajIfhTY",
+    "published_at": "2026-09-23",
+    "speaker": "Netumbo Nandi-Ndaitwah",
+    "role": "President",
+    "session": 81
+  },
+  "NE": {
+    "url": "https://www.youtube.com/watch?v=AKOpOmTYO3s",
+    "published_at": "2026-09-25",
+    "speaker": "Lamine Zeine Ali Mahaman",
+    "role": "Prime Minister",
+    "session": 81
+  },
+  "NI": {
+    "url": "https://www.youtube.com/watch?v=yzBZyEw5LMY",
+    "published_at": "2026-09-26",
+    "speaker": "Valdrack Ludwing Jaentschke Whitaker",
+    "role": "Foreign Minister",
+    "session": 81
+  },
+  "NL": {
+    "url": "https://www.youtube.com/watch?v=waTVUY2hVU8",
+    "published_at": "2026-09-24",
+    "speaker": "Rob Jetten",
+    "role": "Prime Minister",
+    "session": 81
+  },
+  "NR": {
+    "url": "https://www.youtube.com/watch?v=lnfE3bZs5gY",
+    "published_at": "2026-09-22",
+    "speaker": "David Ranibok Adeang",
+    "role": "President",
+    "session": 81
+  },
+  "SB": {
+    "url": "https://www.youtube.com/watch?v=NFtbV2NJT3s",
+    "published_at": "2026-09-25",
+    "speaker": "Matthew Cooper Wale",
+    "role": "Prime Minister",
+    "session": 81
+  },
+  "SD": {
+    "url": "https://www.youtube.com/watch?v=l84LYHQr4Ec",
+    "published_at": "2026-09-28",
+    "speaker": "Mohieldin Salim Ahmed Ibrahim",
+    "role": "Foreign Minister",
+    "session": 81
+  },
+  "SR": {
+    "url": "https://gov.sr/president-simons-vertrouwen-in-vn-moet-dringend-worden-hersteld/",
+    "published_at": "2026-09-22",
+    "speaker": "Jennifer Simons",
+    "role": "President",
+    "session": 81
+  },
+  "ST": {
+    "url": "https://www.youtube.com/watch?v=ztPI8oFfwnc",
+    "published_at": "2026-09-26",
+    "speaker": "Ilza Maria dos Santos Amado Vaz",
+    "role": "Minister of State for Foreign Affairs",
+    "session": 81
+  },
+  "SV": {
+    "url": "https://www.youtube.com/watch?v=Oly6vM6Q40w",
+    "published_at": "2026-09-28",
+    "speaker": "Alexandra Hill Tinoco",
+    "role": "Foreign Minister",
+    "session": 81
+  },
+  "TO": {
+    "url": "https://www.youtube.com/watch?v=R86D521hq3s",
+    "published_at": "2026-09-25",
+    "speaker": "Lord Fakafanua",
+    "role": "Prime Minister",
+    "session": 81
+  },
+  "ZW": {
+    "url": "https://www.youtube.com/watch?v=U6Khq8oZLP4",
+    "published_at": "2026-09-24",
+    "speaker": "Emmerson Dambudzo Mnangagwa",
+    "role": "President",
+    "session": 81
+  }
+}

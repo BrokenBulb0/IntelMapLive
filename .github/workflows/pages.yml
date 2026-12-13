@@ -34,6 +34,9 @@ jobs:
           python-version: "3.13"
       - name: Run offline test suite
         run: python -m unittest discover -s tests -v
+      - name: Restore the latest valid public edition before refreshing
+        if: github.repository == 'BrokenBulb0/IntelMapLive'
+        run: python tools/ci/validate_static_site.py --restore
       - name: Refresh public snapshots
         run: python newsroom.py refresh
         continue-on-error: true
@@ -41,7 +44,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/intelmap-translation-models
-          key: ${{ runner.os }}-intelmap-translation-models-v1
+          key: ${{ runner.os }}-intelmap-translation-models-v2
+          restore-keys: ${{ runner.os }}-intelmap-translation-models-v1
       - name: Set up translation runtime
         uses: actions/setup-node@v4
         with:

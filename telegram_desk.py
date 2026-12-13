@@ -130,7 +130,7 @@ def listen(identify=False):
                         record = publication(message, chat, editor, username)
                         if record:
                             published = add_record(record)
-                            LOG.info("Queued for next feed refresh: %s", published["url"])
+                            LOG.info("Saved Telegram clipping to the private inbox: %s", published["id"])
                     except ValueError as err:
                         LOG.warning("Editorial command skipped: %s", err)
                 offset = update["update_id"] + 1
@@ -159,7 +159,7 @@ def main():
     try:
         if args.command == "import":
             item = add_record(json.loads(args.file.read_text(encoding="utf8")))
-            print("Queued for next feed refresh:", item["url"])
+            print("Saved to private inbox:" if item["kind"] == "telegram" else "Queued for next feed refresh:", item["id"])
         else:
             listen(args.command == "identify")
     except KeyboardInterrupt:
