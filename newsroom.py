@@ -318,7 +318,7 @@ def read_official(source, checked_at):
             break
         title = element_text(node, "title")
         link = node.find("{*}link")
-        if link is None or not title:
+        if link is None or not title or len(title) > 512:
             continue
         date = element_text(node, "pubDate") or element_text(node, "published") or element_text(node, "date")
         time_basis = "published" if date else "source_updated"
@@ -506,7 +506,8 @@ def build_snapshot(previous, editorial, checked_at, archive=None):
             carried = []
             for row in rows:
                 old = prior_items.get(row["id"], {})
-                if (old.get("translated") is True and old.get("original_language") == row.get("language")
+                if (old.get("translated") is True and len(old.get("title", "")) <= 500
+                        and old.get("original_language") == row.get("language")
                         and old.get("original_title") == row.get("title")):
                     row = row.copy()
                     for key in ("title", "translated", "original_title", "original_language", "translation_model"):

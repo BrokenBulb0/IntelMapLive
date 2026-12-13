@@ -61,7 +61,10 @@ jobs:
           INTELMAP_MODEL_CACHE: ${{ runner.temp }}/intelmap-translation-models
         continue-on-error: true
       - name: Update the public headline history
+        # The atomic writer keeps the last validated file on a build error.
+        # The following step still validates that retained file before upload.
         run: python public_history.py
+        continue-on-error: true
       - name: Validate snapshots for publication
         run: python tools/ci/validate_static_site.py
       - name: Archive the validated edition when a private database is configured

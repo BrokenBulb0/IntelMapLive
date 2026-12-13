@@ -90,7 +90,9 @@ def validate(data):
                 if not isinstance(value, list) or len(value) > 20 or not all(_text(s, 100) for s in value):
                     raise ValueError("Invalid history labels")
             elif key not in {"revisions", "country_code", "translated"} and not _text(value, 2048 if key == "url" else 512):
-                raise ValueError("Invalid history text")
+                size = len(value) if isinstance(value, str) else type(value).__name__
+                identifier = row["id"] if re.fullmatch(r"[a-f0-9]{20}", str(row["id"])) else "unknown"
+                raise ValueError(f"Invalid history field {key} ({size}) for record {identifier}")
         if (row["status"] not in {"curated", "ok", "stale"} or row["time_basis"] not in {"published", "source_updated"}
                 or row.get("time_precision", "day") != "day" or not _in_window(row, checked)
                 or row["country_code"] is not None and (not isinstance(row["country_code"], str)
@@ -121,6 +123,13 @@ def _headline(item, sources, checked_at, old):
     editions = [sources[key] for key in item.get("edition_ids", [item["source_id"]])]
     source = next((s for s in editions if s["status"] == "ok"), editions[0])
     row = {k: v for k, v in item.items() if k in FIELDS and v != ""}
+    # An older edition may have cached an oversized machine translation.
+    # Its original title and language still carry the publication record.
+    if row.get("translated") and not _text(row.get("title")) and _text(row.get("original_title")):
+        row["title"] = row.pop("original_title")
+        row["language"] = row.pop("original_language")
+        row.pop("translation_model", None)
+        row["translated"] = False
     status = "stale" if item.get("cached") else source["status"]
     cadence = "Editorial review" if status == "curated" else "Each scheduled refresh"
     row.update(status=status, checked_at=source.get("checked_at", checked_at),

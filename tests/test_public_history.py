@@ -78,6 +78,19 @@ class PublicHistoryTests(unittest.TestCase):
         self.assertEqual(final["items"][0]["first_seen_at"], FIRST)
         self.assertEqual(history.build(edition(THIRD, changed), final), final)
 
+    def test_invalid_translation_keeps_original_without_creating_a_revision(self):
+        original = article(title="Noticias", language="es")
+        previous = history.build(edition(FIRST, original))
+        translated = dict(original, title="Long text " * 60, translated=True,
+                          original_language="es", original_title="Noticias", translation_model="model")
+        data = history.build(edition(SECOND, translated), previous)
+        row, = data["items"]
+        self.assertEqual(row["title"], "Noticias")
+        self.assertFalse(row["translated"])
+        self.assertNotIn("translation_model", row)
+        self.assertEqual(row["revisions"], [])
+        self.assertEqual(translated["translated"], True)
+
     def test_row_and_utf8_byte_budgets_keep_newest_headlines(self):
         feed = edition(SECOND, article("early"), article("later", published_at=SECOND, title="更新" * 240))
         with patch.object(history, "MAX_ITEMS", 1):

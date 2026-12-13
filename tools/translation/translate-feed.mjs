@@ -1,6 +1,7 @@
 // Translate only feed headlines, preserving the source title and language for audit.
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { applyTranslation } from "./headline.mjs";
 import { env, pipeline } from "@huggingface/transformers";
 
 const models = {
@@ -35,13 +36,10 @@ async function main() {
       for (const row of candidates) {
         const input = language === "pt" ? ">>pt<< " + row.title : row.title;
         const [output] = await translator(input, { max_new_tokens: 160 });
-        const translated = output?.translation_text?.trim();
-        if (!translated) throw Error(`Empty ${language} headline translation for ${row.id}`);
-        row.original_title = row.title;
-        row.original_language = language;
-        row.title = translated;
-        row.translated = true;
-        row.translation_model = model;
+        if (!applyTranslation(row,output?.translation_text,language,model)) {
+          console.warn(`Kept original ${language} headline for ${row.id}. Unusable translation of length ${output?.translation_text?.length || 0}.`);
+          continue;
+        }
         translatedCount++;
       }
     } catch (error) {
