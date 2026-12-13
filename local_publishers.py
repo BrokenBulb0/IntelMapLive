@@ -1,4 +1,4 @@
-"""First-party Spanish-language headlines. Locations describe the publisher's jurisdiction.
+"""First-party headlines. Locations describe the publisher's jurisdiction.
 
 RSS checked 13 December 2026. The feeds suggest hourly polling where indicated
 and publish at different rates. Retain the source name, date and original title.
@@ -10,13 +10,14 @@ from urllib.parse import urlsplit
 from national import COUNTRIES
 
 
-def _publisher(code, identifier, name, url, feed, topic, role, license_label, terms, *, kind="official"):
+def _publisher(code, identifier, name, url, feed, topic, role, license_label, terms, *,
+               language="es", kind="official"):
     country = COUNTRIES[code]
     return {
         "id": identifier, "name": name, "url": url, "feed": feed,
         "hosts": (urlsplit(url).hostname,), "jurisdiction": code, "label": country["name"],
         "region": country["region"], "latitude": country["latitude"], "longitude": country["longitude"],
-        "language": "es", "kind": kind, "topic": topic, "role": role, "license": license_label, "terms": terms,
+        "language": language, "kind": kind, "topic": topic, "role": role, "license": license_label, "terms": terms,
     }
 
 
@@ -60,5 +61,41 @@ LOCAL_PUBLISHERS = (
         "Policy", "National election authority announcements",
         "Individual titles · Federal Copyright Law, article 14(V)",
         "https://www.diputados.gob.mx/LeyesBiblio/pdf/LFDA.pdf",
+    ),
+    _publisher(
+        "NL", "cbs-nl", "Statistics Netherlands (CBS)",
+        "https://www.cbs.nl/nl-nl/", "https://www.cbs.nl/nl-nl/rss-feeds/alle-nieuwsberichten",
+        "Society", "National statistics office reports on Dutch society and the economy",
+        "RSS headlines with credit to Statistics Netherlands (CBS)",
+        "https://www.cbs.nl/nl-nl/rss-feeds", language="nl",
+    ),
+    # GOV.SR's WordPress locale says en-US, but its news desk publishes in Dutch.
+    _publisher(
+        "SR", "gov-sr", "Overheid van de Republiek Suriname",
+        "https://gov.sr/", "https://gov.sr/feed/",
+        "Policy", "Announcements from Surinamese government ministries",
+        "Attributed short quotations · Auteurswet, article 15bis",
+        "https://www.wipo.int/wipolex/en/text/586361", language="nl",
+    ),
+    _publisher(
+        "DO", "presidencia-do", "Presidencia de la República Dominicana",
+        "https://www.presidencia.gob.do/", "https://www.presidencia.gob.do/rss.xml",
+        "Policy", "Dominican presidency news and government announcements",
+        "Published news · Law 65-00, article 34",
+        "https://onda.gob.do/wp-content/uploads/2023/06/Ley-65-00.pdf",
+    ),
+    _publisher(
+        "PH", "dof-ph", "Department of Finance · Philippines",
+        "https://www.dof.gov.ph/", "https://www.dof.gov.ph/feed/",
+        "Economy", "Government releases on public finance and economic policy",
+        "Department of Finance · Public domain unless otherwise stated",
+        "https://www.dof.gov.ph/", language="en",
+    ),
+    _publisher(
+        "ES", "moncloa-es", "La Moncloa · Gobierno de España",
+        "https://www.lamoncloa.gob.es/", "https://www.lamoncloa.gob.es/Paginas/rss.aspx?tipo=2",
+        "Policy", "Selected announcements from Spanish government ministries",
+        "Origen de los datos: sitio web de lamoncloa.gob.es. Ministerio de la Presidencia.",
+        "https://www.lamoncloa.gob.es/Paginas/es_AvisoLegal.aspx",
     ),
 )

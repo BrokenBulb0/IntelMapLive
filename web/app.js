@@ -1,19 +1,7 @@
-const $ = selector => document.querySelector(selector);
-const make = (tag, className, text) => {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-};
-const icon = name => {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("class", "icon");
-  svg.setAttribute("aria-hidden", "true");
-  const use = document.createElementNS(svg.namespaceURI, "use");
-  use.setAttribute("href", "#i-" + name);
-  svg.append(use);
-  return svg;
-};
+import { $, make, icon, button, utc, displayDate, fullDate } from "./components/dom.js";
+import { statement, groupDate, coverageFor, reportsAndCoverage, matchedGroups } from "./components/reporting.js";
+import { createWorkspace } from "./components/workspace.js";
+
 const watchKey = "intelmap.watchlist.v1";
 const emptyWatch = () => ({region: [], topic: [], country_code: [], sectors: []});
 const visitKey = "intelmap.lastVisit.v1";
@@ -43,25 +31,6 @@ function httpsUrl(input) {
     return url.protocol === "https:" && !url.username && !url.password ? url : null;
   } catch { return null; }
 }
-function button(label, className, action) {
-  const node = make("button", className, label);
-  node.type = "button";
-  node.addEventListener("click", action);
-  return node;
-}
-const utc = (value, options) => {
-  if (!value || Number.isNaN(Date.parse(value))) return "";
-  return new Intl.DateTimeFormat("en-GB", {...options, timeZone:"UTC"}).format(new Date(value));
-};
-function displayDate(value, full = false) {
-  const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
-  const options = {day:full ? "numeric" : "2-digit", month:"short"};
-  if (full) options.year = "numeric";
-  if (!dayOnly) Object.assign(options, {hour:"2-digit", minute:"2-digit"});
-  const formatted = utc(value, options);
-  return formatted && full && !dayOnly ? formatted + " UTC" : formatted;
-}
-const fullDate = value => displayDate(value, true);
 const regions = new Intl.DisplayNames(["en"],{type:"region"});
 function topicName(value) {
   if (!value) return "General";
@@ -82,17 +51,12 @@ function headline(item) {
 function headlineLanguage(item) {
   return useOriginal(item) ? item.original_language || item.language : item.translated ? "en" : item.language || "en";
 }
-function coverageFor(item) {
-  return Array.isArray(item.coverage) ? item.coverage.filter(entry => entry && entry.kind !== "telegram" && entry.url && entry.url !== item.url) : [];
-}
-function reportsAndCoverage(item) {
-  return [item, ...coverageFor(item)];
+function reportFor(id) {
+  const group = groupFor(id);
+  return group && reportsAndCoverage(group).find(entry => String(entry.id) === String(id));
 }
 function groupFor(id) {
   return state.feed.items.find(group => reportsAndCoverage(group).some(item => String(item.id) === String(id)));
-}
-function groupDate(item) {
-  return item.coverage_updated_at || item.published_at;
 }
 function earthquakeId(url) {
   const link = httpsUrl(url);
@@ -112,7 +76,6 @@ function values(key) {
   const labels = state.feed.items.flatMap(reportsAndCoverage).flatMap(item => facetValues(item,key));
   return [...new Set(labels.filter(label => typeof label === "string" && label))].sort((a,b) => a.localeCompare(b, "en"));
 }
-const statement = item => item.report_type === "statement";
 function setCountryOptions() {
   const region = $("#region-filter").value;
   const reports = state.feed.items.flatMap(reportsAndCoverage);
@@ -132,6 +95,10 @@ function setView(view) {
 function readingView(matches) {
   const country = $("#country-filter").value;
   const note = $("#view-note");
+  const profile = $("#country-profile");
+  profile.hidden = !country;
+  profile.href = "#country=" + country;
+  profile.textContent = country ? "Explore " + countryName(country) + " →" : "";
   $("#wire-heading").textContent = country ? countryName(country) : "News desk";
   if (state.view === "statements") {
     note.textContent = "Government statements and archived UN addresses, ordered by publication date.";
@@ -200,7 +167,7 @@ function filterRows() {
   const country = $("#country-filter").value, language = $("#language-filter").value;
   const days = Number($("#date-filter").value) || 0;
   const cutoff = days ? Date.now() - days * 86400000 : 0;
-  return state.feed.items.filter(item => reportsAndCoverage(item).some(entry =>
+  return matchedGroups(state.feed.items, entry =>
     (!region || facetValues(entry,"region").includes(region))
     && (!topic || facetValues(entry,"topic").includes(topic))
     && (!source || entry.source_id === source)
@@ -212,9 +179,9 @@ function filterRows() {
     && (!state.following || followsReport(entry))
     && (!term || [entry.title,entry.original_title,entry.summary,entry.source_name,entry.location_label,...facetValues(entry,"region"),
       ...facetValues(entry,"topic"),...reportSectors(entry)].filter(Boolean).join(" ").toLocaleLowerCase("en").includes(term))
-  ));
+  );
 }
-function clearFilters() {
+function clearFilters(focusSearch = true) {
   $("#search").value = "";
   for (const field of ["region","topic","source","sector","country","language","date"]) $("#" + field + "-filter").value = "";
   state.following = false;
@@ -223,7 +190,7 @@ function clearFilters() {
   setCountryOptions();
   $("#media-filter").setAttribute("aria-pressed","false");
   changedFilters();
-  $("#search").focus();
+  if (focusSearch) $("#search").focus();
 }
 function changedFilters() {
   state.limit = 18;
@@ -302,9 +269,10 @@ function renderWire() {
   $("#result-count").textContent = rows.length + " " + countLabel + (rows.length === 1 ? "" : "s");
   const areaReports = state.view === "overview" && rows.some(item => !statement(item)) && !$("#country-filter").value
     ? matches.filter(item => !statement(item)) : rows;
-  const mapped = areaReports.filter(it => typeof it.latitude === "number" && typeof it.longitude === "number");
+  const allReports = areaReports.flatMap(reportsAndCoverage);
+  const mapped = allReports.filter(it => typeof it.latitude === "number" && typeof it.longitude === "number");
   $("#mapped-count").textContent = state.showReportPoints
-    ? `${mapped.length} of ${areaReports.length} reports have a publisher area on the map.`
+    ? `${mapped.length} of ${allReports.length} reports have a publisher area on the map.`
     : "News coverage is hidden on the map.";
   state.globe?.setStories(state.showReportPoints ? mapped.map(item => ({...item,displayTitle:headline(item)})) : []);
 }
@@ -360,11 +328,21 @@ function showWatch(enableFilter = false) {
 function saveWatch() {
   state.watch = emptyWatch();
   $("#watch-options").querySelectorAll("input:checked").forEach(input => state.watch[input.name].push(input.value));
+  persistWatch();
+}
+function toggleCountry(code) {
+  const list = state.watch.country_code;
+  state.watch.country_code = list.includes(code) ? list.filter(v => v !== code) : [...list,code];
+  filterAfterWatchSave = false;
+  persistWatch();
+}
+function persistWatch() {
   let persisted = true;
   try { localStorage.setItem(watchKey,JSON.stringify(state.watch)); } catch { persisted = false; }
   state.following = watchSize() > 0 && (state.following || filterAfterWatchSave);
-  $("#watch-dialog").close();
+  if ($("#watch-dialog").open) $("#watch-dialog").close();
   changedFilters();
+  workspace.refresh();
   toast(persisted ? "Watchlist saved on this device." : "Watchlist saved for this visit.");
 }
 function mediaFigure(media) {
@@ -872,9 +850,21 @@ function openStory(item, trigger, updateUrl = true) {
   const share = button("Copy report link","secondary",() => shareReport(item,content));
   share.prepend(icon("share")); actions.append(share);
   content.append(actions);
-  const related = reportsAndCoverage(group).filter(other => other.id !== item.id);
-  if (related.length) content.append(relatedReports("Related coverage",related));
-  pointPicker("report",group,state.globe?.select(group.id,{center:true}));
+  if (item.country_code) actions.append(detailLink("country",item.country_code,"Country profile"));
+  if (coverageFor(group).length) {
+    const reports = reportsAndCoverage(group).sort((a,b) => Date.parse(a.published_at) - Date.parse(b.published_at));
+    const timeline = relatedReports("Coverage timeline",reports);
+    timeline.querySelector("h3").after(make("p","translation-note",group.group_method === "headline_similarity"
+      ? "Matching original headlines within 24 hours. These reports may share a source."
+      : "These reports refer to the same primary publication."));
+    reports.forEach((report,index) => {
+      const row = timeline.querySelectorAll("li")[index];
+      row.querySelector("small").textContent = [fullDate(report.published_at),report.source_name].join(" · ");
+      if (report.id === item.id) row.querySelector("a").setAttribute("aria-current","true");
+    });
+    content.append(timeline);
+  }
+  pointPicker("report",item,state.globe?.select(item.id,{center:true}));
   showDetail("report",item,trigger,updateUrl);
 }
 function missingDetail(kind, id, message) {
@@ -892,6 +882,7 @@ function handleHash() {
   const match = /^#(report|earthquake|conflict)=(.+)$/.exec(location.hash);
   if (!match) {
     if ($("#detail-dialog").open) $("#detail-dialog").close();
+    workspace.navigate();
     return;
   }
   let id;
@@ -917,10 +908,27 @@ function handleHash() {
     return;
   }
   if (!state.loaded) return;
-  const group = groupFor(id);
-  const item = group && reportsAndCoverage(group).find(entry => String(entry.id) === id);
+  const item = reportFor(id);
   if (item) openStory(item,null,false);
-  else missingDetail("report",id,"This report is no longer in the current feed.");
+  else {
+    const hash = location.hash;
+    missingDetail("report",id,"This report is outside the current feed. Checking headline history…");
+    workspace.archivedReport(id).then(entry => {
+      if (location.hash !== hash || !$("#detail-content").dataset.missing) return;
+      if (!entry) {
+        missingDetail("report",id,"This report is outside both the current feed and the available headline history.");
+        return;
+      }
+      $("#detail-kind").textContent = "Headline history";
+      $("#detail-title").textContent = "Archived publication";
+      $("#detail-content .detail-summary").textContent = "This record comes from a previous edition.";
+      $("#detail-content").append(entry);
+    }).catch(() => {
+      if (location.hash === hash && $("#detail-content").dataset.missing) {
+        missingDetail("report",id,"This report is outside the current feed. Headline history is temporarily unavailable.");
+      }
+    });
+  }
 }
 async function loadFeed() {
   if (state.pending) return;
@@ -951,6 +959,7 @@ async function loadFeed() {
         .sort((a,b) => languageName(a).localeCompare(languageName(b),"en"));
       setOptions($("#language-filter"),"All languages",languages.map(code => [code,languageName(code)]));
       renderWire();
+      workspace.refresh();
     }
     const seenThrough = Math.min(Date.parse(feed.checked_at),Date.now());
     if (Number.isFinite(seenThrough)) {
@@ -963,6 +972,7 @@ async function loadFeed() {
     if (generation !== state.pauseGeneration) return;
     state.failed = true;
     if (!state.loaded) renderWire();
+    workspace.refresh();
   } finally {
     state.pending = false; refreshStatus();
     if (generation !== state.pauseGeneration && !state.paused) loadFeed();
@@ -1017,6 +1027,7 @@ const advancedFilters = $("#advanced-filters");
 $("#headline-language").addEventListener("change",event => {
   try { localStorage.setItem(headlineKey,event.target.value); } catch { /* Use this tab's preference. */ }
   renderWire();
+  workspace.refresh();
 });
 advancedFilters.addEventListener("keydown",event => {
   if (event.key === "Escape" && advancedFilters.open) {
@@ -1114,7 +1125,23 @@ function refreshData() {
   if (quakes.enabled) loadEarthquakes();
   if (conflicts.enabled && (conflicts.failed || Date.now() - conflicts.lastLoad >= 15 * 60000)) loadConflicts();
 }
+function focusCountry(code) {
+  location.hash = "#coverage-globe";
+  workspace.navigate();
+  clearFilters(false);
+  if (!state.showReportPoints) $("#report-toggle").click();
+  $("#country-filter").value = code;
+  $("#country-filter").dispatchEvent(new Event("change"));
+  $("#coverage-globe").focus({preventScroll:true});
+  $("#coverage-globe").scrollIntoView({block:"start"});
+}
+const workspace = createWorkspace({
+  state, previousVisit, watchSize, followsReport, showWatch, countryName, headline, headlineLanguage,
+  useOriginal, openStory, reportFor, toggleCountry, focusCountry, togglePresentation, reload:() => loadFeed()
+});
+$("#back-top").addEventListener("click",() => window.scrollTo(0,0));
 window.addEventListener("hashchange",handleHash);
+workspace.navigate();
 document.addEventListener("visibilitychange",() => { if (!document.hidden && !state.paused) refreshData(); });
 refreshWatchButton(); renderConflicts(); refreshStatus();
 if (location.hash.startsWith("#earthquake=")) handleHash();
@@ -1123,7 +1150,7 @@ refreshData();
 setInterval(() => { refreshStatus(); if (!state.paused && !document.hidden) refreshData(); },60000);
 import("./globe.js").then(({createGlobe}) => {
   state.globe = createGlobe($("#globe"),{
-    onSelect:id => openStory(groupFor(id),$("#globe canvas[tabindex]")),
+    onSelect:id => openStory(reportFor(id),$("#globe canvas[tabindex]")),
     onEarthquakeSelect:id => openEarthquake(quakes.visible.find(event => event.id === id),$("#globe canvas[tabindex]")),
     onConflictSelect:id => openConflict(conflicts.visible.find(event => String(event.id) === String(id)),$("#globe canvas[tabindex]"))
   });
@@ -1139,7 +1166,7 @@ import("./globe.js").then(({createGlobe}) => {
     selected = conflicts.visible.find(event => String(event.id) === state.selectedId);
     if (selected) items = state.globe.selectConflict(selected.id,{center:true});
   } else {
-    selected = groupFor(state.selectedId);
+    selected = reportFor(state.selectedId);
     if (selected) items = state.globe.select(selected.id,{center:true});
   }
   if (selected && $("#detail-dialog").open && !$("#detail-content").dataset.missing) {

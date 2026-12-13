@@ -3,9 +3,69 @@
   "source": "USGS",
   "source_url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson",
   "status": "ok",
-  "checked_at": "2026-12-13T15:22:11Z",
-  "updated_at": "2026-12-13T15:21:18Z",
+  "checked_at": "2026-12-13T22:23:00Z",
+  "updated_at": "2026-12-13T22:22:14Z",
   "items": [
+    {
+      "id": "us7000u61t",
+      "title": "M 5.4 · 72 km ENE of Dingxi, China",
+      "place": "72 km ENE of Dingxi, China",
+      "magnitude": 5.4,
+      "depth_km": 10,
+      "latitude": 35.9115,
+      "longitude": 105.3053,
+      "occurred_at": "2026-12-13T21:13:21Z",
+      "updated_at": "2026-12-13T21:48:44Z",
+      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000u61t"
+    },
+    {
+      "id": "us7000u61d",
+      "title": "M 5.4 · 266 km ESE of Attu Station, Alaska",
+      "place": "266 km ESE of Attu Station, Alaska",
+      "magnitude": 5.4,
+      "depth_km": 10,
+      "latitude": 51.7446,
+      "longitude": 176.6626,
+      "occurred_at": "2026-12-13T19:45:44Z",
+      "updated_at": "2026-12-13T21:52:41Z",
+      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000u61d"
+    },
+    {
+      "id": "us7000u616",
+      "title": "M 5.1 · 144 km ESE of Kimbe, Papua New Guinea",
+      "place": "144 km ESE of Kimbe, Papua New Guinea",
+      "magnitude": 5.1,
+      "depth_km": 10,
+      "latitude": -6.1878,
+      "longitude": 151.2795,
+      "occurred_at": "2026-12-13T18:15:12Z",
+      "updated_at": "2026-12-13T18:33:41Z",
+      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000u616"
+    },
+    {
+      "id": "us7000u612",
+      "title": "M 4.8 · 150 km W of Houma, Tonga",
+      "place": "150 km W of Houma, Tonga",
+      "magnitude": 4.8,
+      "depth_km": 232.822,
+      "latitude": -21.2741,
+      "longitude": -176.7433,
+      "occurred_at": "2026-12-13T17:13:02Z",
+      "updated_at": "2026-12-13T17:29:44Z",
+      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000u612"
+    },
+    {
+      "id": "us7000u611",
+      "title": "M 4.7 · 19 km WNW of Ōtsuchi, Japan",
+      "place": "19 km WNW of Ōtsuchi, Japan",
+      "magnitude": 4.7,
+      "depth_km": 66.052,
+      "latitude": 39.4607,
+      "longitude": 141.7133,
+      "occurred_at": "2026-12-13T16:53:55Z",
+      "updated_at": "2026-12-13T17:20:33Z",
+      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000u611"
+    },
     {
       "id": "us7000u60k",
       "title": "M 4.7 · 43 km NNW of Malfa, Italy",
@@ -63,7 +123,7 @@
       "latitude": 13.0897,
       "longitude": 146.7936,
       "occurred_at": "2026-12-13T08:55:31Z",
-      "updated_at": "2026-12-13T15:05:42Z",
+      "updated_at": "2026-12-13T21:05:44Z",
       "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000u5zg"
     },
     {
@@ -123,7 +183,7 @@
       "latitude": 21.783,
       "longitude": 143.9904,
       "occurred_at": "2026-12-13T01:15:54Z",
-      "updated_at": "2026-12-13T13:26:05Z",
+      "updated_at": "2026-12-13T19:25:58Z",
       "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000u5xh"
     },
     {
@@ -401,6 +461,30 @@
       "occurred_at": "2026-12-11T15:53:29Z",
       "updated_at": "2026-12-11T16:42:07Z",
       "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000u5ly"
+    },
+    {
+      "id": "us7000u5ln",
+      "title": "M 4.6 · 93 km WSW of Challapata, Bolivia",
+      "place": "93 km WSW of Challapata, Bolivia",
+      "magnitude": 4.6,
+      "depth_km": 208.337,
+      "latitude": -19.1848,
+      "longitude": -67.6071,
+      "occurred_at": "2026-12-11T14:39:56Z",
+      "updated_at": "2026-12-13T20:56:07Z",
+      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000u5ln"
+    },
+    {
+      "id": "us7000u5lj",
+      "title": "M 4.5 · south of the Fiji Islands",
+      "place": "south of the Fiji Islands",
+      "magnitude": 4.5,
+      "depth_km": 557.581,
+      "latitude": -23.1421,
+      "longitude": 179.0152,
+      "occurred_at": "2026-12-11T13:38:50Z",
+      "updated_at": "2026-12-13T20:42:37Z",
+      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000u5lj"
     },
     {
       "id": "us7000u5lg",
@@ -1145,66 +1229,6 @@
       "occurred_at": "2026-12-06T22:22:30Z",
       "updated_at": "2026-12-12T21:52:12Z",
       "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000ug6b"
-    },
-    {
-      "id": "us6000ug5g",
-      "title": "M 4.8 · 75 km SSE of Vilyuchinsk, Russia",
-      "place": "75 km SSE of Vilyuchinsk, Russia",
-      "magnitude": 4.8,
-      "depth_km": 75.898,
-      "latitude": 52.2657,
-      "longitude": 158.6338,
-      "occurred_at": "2026-12-06T19:50:08Z",
-      "updated_at": "2026-12-06T20:08:10Z",
-      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000ug5g"
-    },
-    {
-      "id": "us6000ug59",
-      "title": "M 4.9 · 123 km ENE of Turpan, China",
-      "place": "123 km ENE of Turpan, China",
-      "magnitude": 4.9,
-      "depth_km": 10,
-      "latitude": 43.2151,
-      "longitude": 90.6566,
-      "occurred_at": "2026-12-06T19:26:31Z",
-      "updated_at": "2026-12-06T20:20:08Z",
-      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000ug59"
-    },
-    {
-      "id": "us6000ug4w",
-      "title": "M 5.0 · west of the Galapagos Islands",
-      "place": "west of the Galapagos Islands",
-      "magnitude": 5,
-      "depth_km": 10,
-      "latitude": 2.1259,
-      "longitude": -99.14,
-      "occurred_at": "2026-12-06T18:31:24Z",
-      "updated_at": "2026-12-06T18:46:57Z",
-      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000ug4w"
-    },
-    {
-      "id": "us6000ug4r",
-      "title": "M 5.2 · 57 km NW of Baa, Indonesia",
-      "place": "57 km NW of Baa, Indonesia",
-      "magnitude": 5.2,
-      "depth_km": 55.58,
-      "latitude": -10.3308,
-      "longitude": 122.7149,
-      "occurred_at": "2026-12-06T17:33:57Z",
-      "updated_at": "2026-12-06T23:15:34Z",
-      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000ug4r"
-    },
-    {
-      "id": "us6000ug4m",
-      "title": "M 4.7 · Antarctic Peninsula",
-      "place": "Antarctic Peninsula",
-      "magnitude": 4.7,
-      "depth_km": 10,
-      "latitude": -64.822,
-      "longitude": -62.0425,
-      "occurred_at": "2026-12-06T16:17:48Z",
-      "updated_at": "2026-12-06T17:17:42Z",
-      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000ug4m"
     }
   ]
 }

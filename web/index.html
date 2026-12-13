@@ -8,6 +8,7 @@
   <title>World news and events · IntelMap Live</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8' fill='%23a64b2a'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='1.6'%3E%3Ccircle cx='18' cy='18' r='12'/%3E%3Cellipse cx='18' cy='18' rx='5.5' ry='12'/%3E%3Cpath d='M6 18h24M8 12h20M8 24h20'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./workspace.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -35,7 +36,7 @@
   <header class="masthead">
     <div class="wrap mast-inner">
       <a href="#desk" class="brand" aria-label="IntelMap Live home"><svg class="brand-symbol" aria-hidden="true"><use href="#i-globe"/></svg><span>IntelMap <em>Live</em></span></a>
-      <nav aria-label="Main navigation"><a href="#wire">News</a><a href="#coverage-globe">Map</a><a href="#layers">Layers</a></nav>
+      <nav aria-label="Main navigation"><a href="#wire">News</a><a href="#coverage-globe">Map</a><a href="#countries">Countries</a><a href="#briefing">Briefing<span id="alert-indicator" hidden></span></a><a href="#history">History</a></nav>
       <div class="mast-tools"><button id="theme-toggle" class="theme-button" type="button" aria-label="Switch to light theme" title="Switch to light theme"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg><span>Theme</span></button><button id="watch-open" class="watch-button"><svg class="icon"><use href="#i-bookmark"/></svg>Watchlist<span id="watch-count" hidden></span></button></div>
     </div>
   </header>
@@ -71,6 +72,7 @@
           <button type="button" data-view="statements" aria-pressed="false">Statements</button>
         </div>
         <p id="view-note"></p>
+        <a id="country-profile" hidden></a>
         <div class="wire-body" id="wire-body"><ol id="reports" class="reports"></ol><div id="empty-state" class="empty"><h3>Loading reports…</h3></div><button id="more" class="more" hidden>Load more reports <svg class="icon"><use href="#i-arrow"/></svg></button></div>
         <footer class="wire-foot"><span id="result-count" aria-live="polite"></span><span>Times in UTC</span></footer>
       </section>
@@ -136,9 +138,10 @@
         </div>
       </aside>
     </div>
+    <section id="workspace" aria-labelledby="page-title" hidden></section>
     <noscript><p>Enable JavaScript to explore the globe and read reports.</p></noscript>
   </main>
-  <footer class="site-footer"><div class="wrap"><span class="footer-brand">IntelMap <em>Live</em></span><a href="#desk">Back to top ↑</a></div></footer>
+  <footer class="site-footer"><div class="wrap"><span class="footer-brand">IntelMap <em>Live</em></span><button id="back-top" type="button">Back to top ↑</button></div></footer>
   <dialog id="detail-dialog" aria-labelledby="detail-title"><div class="dialog-top"><span class="kicker" id="detail-kind">Source report</span><button class="close" aria-label="Close details"><svg class="icon"><use href="#i-close"/></svg></button></div><div id="detail-content"></div></dialog>
   <dialog id="watch-dialog" aria-labelledby="watch-title"><div class="dialog-top"><span class="kicker">Personal settings</span><button class="close" aria-label="Close watchlist"><svg class="icon"><use href="#i-close"/></svg></button></div><h2 id="watch-title">Your watchlist</h2><p class="dialog-intro">Choose coverage to follow on this device. Under More filters, select Watchlist only to see matching reports.</p><div id="watch-options"></div><div class="dialog-actions"><button id="save-watch" class="primary">Save watchlist</button></div></dialog>
   <div id="notice" class="toast" role="status" hidden></div>

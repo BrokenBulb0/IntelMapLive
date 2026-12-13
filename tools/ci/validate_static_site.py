@@ -17,10 +17,12 @@ from conflicts import _monthly_version, SOURCE_URL
 from earthquakes import USGS_FEED
 from newsroom import public_url, SOURCES, write_snapshot
 import national
+import public_history
 
 DATA = ROOT / "web" / "data"
 PUBLISHED = "https://brokenbulb0.github.io/IntelMapLive/data/"
-LIMITS = {"feed.json": 4_000_000, "earthquakes.json": 2_000_000, "conflicts.json": 24_000_000}
+LIMITS = {"feed.json": 4_000_000, "history.json": public_history.MAX_BYTES,
+          "earthquakes.json": 2_000_000, "conflicts.json": 24_000_000}
 STATUSES = {"ok", "stale", "unavailable"}
 HOSTS = {source.id: source.hosts for source in SOURCES}
 HOSTS["un-news"] = HOSTS["un-aid"]
@@ -124,6 +126,9 @@ def decode(name, raw):
     if len(raw) > LIMITS[name]:
         raise ValueError(f"{name} exceeds size limit")
     data = json.loads(raw)
+    if name == "history.json":
+        public_history.validate(data)
+        return data
     if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("items"), list):
         raise ValueError(f"Invalid {name} schema")
     timestamp(data["checked_at"])
@@ -148,6 +153,9 @@ def should_restore(name, local, remote):
         return False
     if not remote["items"] or remote.get("status") == "unavailable":
         return False
+    if name == "history.json":
+        # A fresh deployment without its predecessor is an incomplete history.
+        return timestamp(remote["first_edition_at"]) <= timestamp(local["first_edition_at"])
     if name == "conflicts.json" and local.get("release_version"):
         old = _monthly_version(local["release_version"])
         new = _monthly_version(remote["release_version"])

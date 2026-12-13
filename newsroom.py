@@ -26,6 +26,7 @@ import xml.etree.ElementTree as ET
 from earthquakes import earthquake_snapshot
 import national
 from local_publishers import LOCAL_PUBLISHERS
+from story_groups import group_reports
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -145,7 +146,8 @@ def parse_date(text):
     try:
         stamp = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
     except ValueError:
-        stamp = parsedate_to_datetime(text)
+        # Some RSS feeds use an ISO offset at the end of an RFC 822 date.
+        stamp = parsedate_to_datetime(re.sub(r" ([+-]\d{2}):(\d{2})\s*$", r" \1\2", text))
     if stamp is None or stamp.tzinfo is None:
         raise ValueError("Publication time needs a timezone")
     return utc_string(stamp)
@@ -350,7 +352,7 @@ def read_official(source, checked_at):
             continue
         # Independent publications contribute headline references to their own articles.
         summary = ""
-        if source.kind == "official" and source.language == "en":
+        if source.kind == "official" and source.language == "en" and source.id not in LOCAL:
             summary = element_text(node, "description") or element_text(node, "summary")
         if summary.casefold() == title.casefold():
             summary = ""
@@ -359,7 +361,7 @@ def read_official(source, checked_at):
         if source.id in LOCAL:
             publisher = LOCAL[source.id]
             entry.update(role=publisher["role"], license=publisher["license"], terms_url=publisher["terms"],
-                         author=element_text(node, "creator")[:160])
+                         author=element_text(node, "creator").split("@", 1)[0].strip()[:160])
         entry["media_links"] = media_feed_links(node)
         if len(published) == 10:
             entry["time_precision"] = "day"
@@ -463,7 +465,8 @@ def build_snapshot(previous, editorial, checked_at, archive=None):
     prior_items = {}
     for parent in previous.get("items", []):
         for entry in [parent, *parent.get("coverage", [])]:
-            prior_items[entry["id"]] = {k: v for k, v in entry.items() if k not in ("coverage", "coverage_updated_at")}
+            prior_items[entry["id"]] = {k: v for k, v in entry.items()
+                                       if k not in ("coverage", "coverage_updated_at", "group_method")}
     items = {}
     sources = []
     un_stories = {}
@@ -590,6 +593,7 @@ def build_snapshot(previous, editorial, checked_at, archive=None):
             lead["coverage"] = [r for r in members if r is not lead]
             lead["coverage_updated_at"] = members[0]["published_at"]
         stories.append(lead)
+    stories = group_reports(stories)
     stories.sort(key=lambda r: (r.get("coverage_updated_at", r["published_at"]), r["id"]), reverse=True)
     return {"version": 1, "updated_at": last_success, "checked_at": checked_at,
             "sources": sources + list(curated_sources.values()),
@@ -659,6 +663,18 @@ def refresh():
 
 
 class SiteHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if not self.path.startswith("/api/"):
+            return super().do_GET()
+        from history_api import get_response
+        status, payload = get_response(self.path)
+        body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def list_directory(self, path):
         self.send_error(404)
         return None
@@ -669,12 +685,33 @@ class SiteHandler(SimpleHTTPRequestHandler):
         super().end_headers()
 
 
+def index_edition():
+    """Never take the static reader offline because an archive is unavailable."""
+    success = True
+    try:
+        import public_history
+        public_history.update(FEED.parent)
+    except Exception as error:
+        success = False
+        LOG.error("Keeping previous public history (%s)", type(error).__name__)
+    try:
+        import history_store
+        LOG.info("Historical revisions added %s", history_store.ingest(FEED.parent))
+    except Exception as error:
+        # A driver error can include connection credentials.
+        LOG.error("Could not store this edition (%s)", type(error).__name__)
+        return False
+    return success
+
+
 def serve(args):
     stop = threading.Event()
     def update():
+        index_edition()
         while not stop.is_set():
             try:
                 refresh()
+                index_edition()
             except (OSError, ValueError) as error:
                 LOG.error("Snapshot refresh failed: %s", error)
             stop.wait(args.interval)
@@ -692,7 +729,8 @@ def serve(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("refresh", help="Refresh the public JSON snapshot")
+    refresh_parser = sub.add_parser("refresh", help="Refresh the public JSON snapshot")
+    refresh_parser.add_argument("--history", action="store_true", help="Also index public and database history")
     web = sub.add_parser("serve", help="Serve the site and refresh periodically")
     web.add_argument("--host", default="127.0.0.1")
     web.add_argument("--port", type=int, default=8765)
@@ -705,7 +743,10 @@ def main():
         serve(args)
         return 0
     try:
-        return 0 if refresh() else 1
+        success = refresh()
+        if args.history:
+            success = index_edition() and success
+        return 0 if success else 1
     except (OSError, ValueError) as error:
         LOG.error("%s", error)
         return 1

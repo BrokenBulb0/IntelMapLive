@@ -12,3 +12,13 @@
 !editorial/posts.json
 !editorial/statement-hosts.json
 !editorial/national-addresses.json
+!history_api.py
+!history_store.py
+!story_groups.py
+!public_history.py
+!tools/
+tools/*
+!tools/ci/
+tools/ci/*
+!tools/ci/validate_static_site.py
+!requirements-postgres.txt

@@ -10,11 +10,22 @@ The public application is currently an English-language newsroom with direct pub
 
 The user previously asked for CI/CD testing and a GitHub Pages deploy. The existing Pages workflow deploys after a passing CI run and on its scheduled refresh. The live URL is https://brokenbulb0.github.io/IntelMapLive/.
 
+## Workspace and history, 13 December 2026
+
+The public reader now has hash routes for Countries, country profiles, Briefing and History. `web/components/` holds the views and shared selection logic. `web/workspace.css` styles the new sections. Retain the static GitHub Pages path and the original WebGL renderer. Device-local alerts are based on first collection, with an explicit mark-read action. They do not send messages or require accounts. Briefings select original headlines and keep statements separate. There are no billing, sign-in or cross-device services.
+
+The bundled edition checked at 22:23 UTC has 422 feed records, 437 retained headlines including 140 outside the current feed, 102 USGS records and 2,418 UCDP events. UN News Peace and Security and the Reserve Bank of Australia retained cached data at this check. The new NL, SR, DO, PH and ES feeds returned 36 records. Numbers change on refresh. Source and translation rules live in local_publishers.py and tools/translation/translate-feed.mjs.
+
+- `story_groups.py` runs after manual primary-link grouping. Original language, type, jurisdiction, headline and a bounded window all matter. Never use the grouping as independent verification.
+- `public_history.py` maintains `web/data/history.json` with title revisions, attribution and publication and check dates. It restores from the last public edition and updates after translation on Pages. The initial editions start on 9 December 2026. Retention is bounded to 30 days, 2,000 rows and 5 MB.
+- `history_store.py` is an optional longer-lived SQL archive. `newsroom.py serve` indexes on startup and after refresh. SQLite is private under `.intelmap/`. PostgreSQL requires psycopg and `INTELMAP_DATABASE_URL`. The Python host exposes the read-only API in `history_api.py`. Pages can import to a configured database via a repository secret but serves JSON only. No persistent hosted PostgreSQL instance was provisioned.
+- Baseline main at 5918662 was the prior public release. Check current CI and Pages results plus deployed assets before reporting this release as live.
+
 ## Reader experience update, 13 December 2026
 
 The public reader shows reports and event details inside the site. Publisher names, dates, checks, UCDP attribution and editorial media credits remain visible as text. The public feed excludes Telegram clippings. The source directory, embeds and outbound reading links have been removed. Raw provenance URLs remain in snapshot metadata.
 
-The public reader defaults to the publisher's original headline because automatic translations can corrupt proper names. English machine translation is available in the reader or via More filters. The preference persists locally. The reading views are Overview, Latest news and Statements. Overview reduces repetition to one item per publisher country or regional feed. Selecting a country shows both local reporting and government statements. Publication geography describes the issuer. The statement index is separate from news reporting and event layers. Spanish-language sources for EC, PE, CO, CL, AR and MX are defined in local_publishers.py. National statement metadata comes from Diplomatic Pulse via national.py. Its public search endpoint is not a guaranteed service. The Dec 13 sample covers 154 issuer countries across news and statements. Coverage is uneven and some statements are archival. The other 41 countries have explicitly archived September 2026 national statements in editorial/national-addresses.json. These are static reference records and must never enter Latest news. Dominica and Lithuania use the date of the statement. Replace each archive fallback with verified national feeds as they become available. A country in the picker does not mean a domestic newsroom is connected. The 195 reference points in web/data/countries.json are a geographic lookup only.
+The public reader defaults to the publisher's original headline because automatic translations can corrupt proper names. English machine translation is available in the reader or via More filters. The preference persists locally. The reading views are Overview, Latest news and Statements. Overview reduces repetition to one item per publisher country or regional feed. Selecting a country shows both local reporting and government statements. Publication geography describes the issuer. The statement index is separate from news reporting and event layers. Spanish-language sources for EC, PE, CO, CL, AR and MX are defined in local_publishers.py. National statement metadata comes from Diplomatic Pulse via national.py. Its public search endpoint is not a guaranteed service. The 22:23 UTC sample has local reports for 21 countries and indexed statements only for 135. Coverage is uneven and some statements are old. The remaining 39 countries rely solely on archived national addresses. There are 41 September records in editorial/national-addresses.json, including two countries that now also have direct sources. These are static reference records and must never enter Latest news. Dominica and Lithuania use the date of the statement. Replace each archive fallback with verified national feeds as they become available. A country in the picker does not mean a domestic newsroom is connected. The 195 reference points in web/data/countries.json are a geographic lookup only.
 
 Pages now restores the previous valid deployed files before each refresh, preserving first-seen dates and previous reports on outages. It refuses to replace UCDP with an older monthly version or a smaller copy of the same release. Source failures return nonzero even when only UCDP fails. The freshness indicator distinguishes a new check from a changed monthly release.
 
@@ -29,10 +40,10 @@ The UCDP importer now accepts signed geographic coordinates. A regression test c
 - earthquakes.py: USGS 7-day GeoJSON feed for magnitude 4.5+ events.
 - web/index.html, web/styles.css, web/app.js: page, styles, filters, report feed, details, theme, watchlist, layer controls and accessibility.
 - web/globe.js: WebGL globe, local Earth texture, map projection, markers, clusters and rotation/zoom controls.
-- web/data/feed.json, web/data/conflicts.json, web/data/earthquakes.json: public JSON snapshots; these are generated data and can be older than the live site's current snapshots.
+- web/data/feed.json, web/data/history.json, web/data/conflicts.json, web/data/earthquakes.json: public JSON snapshots; these are generated data and can be older than the live site's current snapshots.
 - tests/: offline unit tests for newsroom, UCDP, Telegram desk and aviation dates.
 - tools/ci/validate_static_site.py: snapshot validation before Pages publication.
-- .github/workflows/ci.yml: tests on Python 3.10 and 3.13 plus Docker image build.
+- .github/workflows/ci.yml: Python 3.10 and 3.13, Node 22, PostgreSQL 17 and Docker integration tests.
 - .github/workflows/pages.yml: refreshes source snapshots every 30 minutes (at minutes 17 and 47), attempts headline translation, validates JSON and publishes web/. A scheduled run can publish existing snapshots if an upstream source is unavailable; each layer exposes status.
 - app.py and telegram_listener.py: legacy local Streamlit/Telethon stack; the public newsroom works independently.
 
@@ -44,7 +55,7 @@ The reported “upside-down continents” bug was the Earth atlas texture, not t
 
 A direct WebGL texture-upload check confirmed the top canvas row maps to v=0. A Chromium WebGL run using SwiftShader verified north-up land and marker positioning. Browser checks also covered mobile layouts, country filters, grouped points, keyboard navigation and internal-only reader links. If the user still sees inverted land after this fix, first hard-refresh the deployed page to clear cached JavaScript, then inspect the live asset/build. Do not try another longitude/latitude sign flip without checking the atlas orientation and markers separately.
 
-The first country reader release b0c6422 passed CI and Pages. Its live HTML, JS and CSS matched main. The next change gives original-language headlines priority. Compare the latest successful workflow SHA and deployed HTML, JS and CSS before claiming a specific production version.
+The first country reader release b0c6422 passed CI and Pages. Its live HTML, JS and CSS matched main. The 5918662 release gave original-language headlines priority. Compare the latest successful workflow SHA and deployed HTML, JS and CSS before claiming a specific production version.
 
 ## Data interpretation and current coverage
 
@@ -52,7 +63,7 @@ The first country reader release b0c6422 passed CI and Pages. Its live HTML, JS 
 
 newsroom.py maps reports to the jurisdiction centroid of their publisher. The UI deliberately calls these “publisher coverage areas” or “coverage footprint”. A pin in Brazil for a Brazilian publisher is not a claim that the article's event happened in Brazil. Global publisher stories may have no pin. Do not change this distinction to make the map look busier.
 
-The catalogue has 26 direct feeds and a national statement index, including two UN News editions, with current coverage including North America, Europe, Asia, South America, Africa, Oceania, Latin America, and MENA. Some are in French, Hindi, and Portuguese; the Pages workflow attempts automatic headline translation while retaining source-language metadata. This is geographic representation of publishers, not even or complete coverage of each region.
+The catalogue has 31 direct feeds and a national statement index, including two UN News editions, with current coverage including North America, Europe, Asia, South America, Africa, Oceania, Latin America, and MENA. Some are in French, Hindi, and Portuguese; the Pages workflow attempts automatic headline translation while retaining source-language metadata. This is geographic representation of publishers, not even or complete coverage of each region.
 
 The browser reads static snapshots. The GitHub workflow refreshes and republishes every 30 minutes; this is a scheduled collection cycle, not continuous telemetry. The local server refreshes every 15 minutes by default. Each source has checked/updated status; if stale, preserve and label the last successful snapshot.
 
@@ -111,10 +122,11 @@ Refresh publisher, earthquake and UCDP public JSON snapshots once. A partial ref
 
     python3 -m unittest discover -s tests -v
     python3 tools/ci/validate_static_site.py
+    node --test tests/*.test.mjs
     node --check web/app.js
     node --check web/globe.js
     git diff --check
 
-The first command runs the offline Python test suite; the second validates static snapshots. The last two are useful when changing globe JavaScript or reviewing patches. CI builds the Docker image too. The Pages workflow refreshes automatically on schedule and after a successful push to main.
+The first commands run offline Python tests, validate the four static snapshots and exercise the JavaScript selection logic. CI also tests the Docker image and a disposable PostgreSQL database. The Pages workflow refreshes automatically on schedule and after a successful push to main.
 
 For deployment mechanics and environment setup, use the more detailed README.md. Do not publish credentials or any private Telegram/editorial configuration in the static site.

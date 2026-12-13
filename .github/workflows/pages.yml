@@ -44,8 +44,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/intelmap-translation-models
-          key: ${{ runner.os }}-intelmap-translation-models-v2
-          restore-keys: ${{ runner.os }}-intelmap-translation-models-v1
+          key: ${{ runner.os }}-intelmap-translation-models-v3
+          restore-keys: ${{ runner.os }}-intelmap-translation-models-v2
       - name: Set up translation runtime
         uses: actions/setup-node@v4
         with:
@@ -60,8 +60,20 @@ jobs:
         env:
           INTELMAP_MODEL_CACHE: ${{ runner.temp }}/intelmap-translation-models
         continue-on-error: true
+      - name: Update the public headline history
+        run: python public_history.py
       - name: Validate snapshots for publication
         run: python tools/ci/validate_static_site.py
+      - name: Archive the validated edition when a private database is configured
+        env:
+          INTELMAP_DATABASE_URL: ${{ secrets.INTELMAP_DATABASE_URL }}
+        if: github.repository == 'BrokenBulb0/IntelMapLive'
+        continue-on-error: true
+        run: |
+          if [ -n "$INTELMAP_DATABASE_URL" ]; then
+            python -m pip install -r requirements-postgres.txt
+            python history_store.py ingest
+          fi
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
       - name: Upload static site

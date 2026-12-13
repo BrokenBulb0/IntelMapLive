@@ -6,6 +6,7 @@ import { env, pipeline } from "@huggingface/transformers";
 const models = {
   ar: "Xenova/opus-mt-ar-en", es: "Xenova/opus-mt-es-en", fr: "Xenova/opus-mt-fr-en",
   hi: "Xenova/opus-mt-hi-en", ja: "Xenova/opus-mt-ja-en", ko: "Xenova/opus-mt-ko-en",
+  nl: "Xenova/opus-mt-nl-en",
   pt: "Xenova/opus-mt-ROMANCE-en", ru: "Xenova/opus-mt-ru-en", zh: "Xenova/opus-mt-zh-en"
 };
 
