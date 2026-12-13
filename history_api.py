@@ -18,8 +18,11 @@ def get_response(target, *, database=None):
         if path != BASE and not detail:
             return 404, {"error": "Unknown endpoint"}
         keys = {"limit"} if detail else {"limit", "country", "kind", "since", "q"}
-        fields = parse_qs(query, max_num_fields=len(keys), keep_blank_values=True,
-                          strict_parsing=True, errors="strict")
+        # Python 3.10's strict query parser treats an empty query as a malformed field.
+        fields = {}
+        if query:
+            fields = parse_qs(query, max_num_fields=len(keys), keep_blank_values=True,
+                              strict_parsing=True, errors="strict")
         if fields.keys() - keys or any(len(values) != 1 for values in fields.values()):
             raise ValueError
         params = {key: values[0] for key, values in fields.items()}

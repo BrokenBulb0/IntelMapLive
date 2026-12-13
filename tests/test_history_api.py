@@ -34,6 +34,13 @@ class HistoryApiTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["geography"], "event")
         self.assertEqual(get_response(BASE + "/report/missing", database=self.db)[0], 404)
 
+    def test_no_filters_is_a_valid_request(self):
+        for url in (BASE, BASE + "?"):
+            with self.subTest(url=url):
+                code, result = get_response(url, database=self.db)
+                self.assertEqual(code, 200)
+                self.assertEqual(result["items"], history_store.search(database=self.db))
+
     def test_read_only_endpoint_serves_json(self):
         client = Mock()
         client.makefile.return_value = io.BytesIO(b"GET /api/v1/history?kind=report&limit=1 HTTP/1.0\r\n\r\n")
