@@ -739,7 +739,7 @@ export function createGlobe(container, { onSelect = () => {}, onEarthquakeSelect
         ? 'USGS earthquake. ' + item.title + ', ' + item.occurred_at
         : group.kind === 'conflict'
           ? ['UCDP conflict event', item.country, item.where_description || item.admin1, item.date_end, item.conflict_name].filter(Boolean).join(', ')
-          : group.label + '. ' + item.title;
+          : group.label + '. ' + (item.displayTitle || item.title);
       const count = group.items.length > 1 ? group.items.length + ' records at this point. ' : '';
       status.textContent = 'Point ' + (next + 1) + ' of ' + groups.length + '. ' + count + description + '. Press Enter to open.';
     } else if (event.key === 'Enter' && selection) openSelection();

@@ -17,6 +17,7 @@ const icon = name => {
 const watchKey = "intelmap.watchlist.v1";
 const emptyWatch = () => ({region: [], topic: [], country_code: [], sectors: []});
 const visitKey = "intelmap.lastVisit.v1";
+const headlineKey = "intelmap.headlines.v1";
 let previousVisit = 0;
 const state = {
   feed: {items: [], sources: []}, loaded: false, failed: false, pending: false, paused: false,
@@ -28,6 +29,7 @@ const quakeWeek = 7 * 24 * 60 * 60 * 1000;
 const conflicts = {enabled:true, pending:false, failed:false, data:null, visible:[], signature:null, detailSignature:null, lastLoad:0};
 try {
   previousVisit = Number(localStorage.getItem(visitKey)) || 0;
+  if (localStorage.getItem(headlineKey) === "en") $("#headline-language").value = "en";
   const saved = JSON.parse(localStorage.getItem(watchKey) || "{}");
   for (const key of Object.keys(state.watch)) {
     if (Array.isArray(saved[key])) state.watch[key] = saved[key].filter(v => typeof v === "string");
@@ -70,6 +72,15 @@ function countryName(code) {
 }
 function languageName(code) {
   try { return new Intl.DisplayNames(["en"], {type:"language"}).of(code) || code; } catch { return code || "Unknown"; }
+}
+function useOriginal(item) {
+  return item.translated && item.original_title && $("#headline-language").value !== "en";
+}
+function headline(item) {
+  return useOriginal(item) ? item.original_title : item.title || "Untitled report";
+}
+function headlineLanguage(item) {
+  return useOriginal(item) ? item.original_language || item.language : item.translated ? "en" : item.language || "en";
 }
 function coverageFor(item) {
   return Array.isArray(item.coverage) ? item.coverage.filter(entry => entry && entry.kind !== "telegram" && entry.url && entry.url !== item.url) : [];
@@ -236,13 +247,16 @@ function storyMeta(item) {
 function renderStory(item) {
   const li = make("li","report");
   const read = button(null, "story-button", () => openStory(item,read));
-  const title = make("span","story-title",item.title || "Untitled report");
+  const title = make("span","story-title",headline(item));
+  title.lang = headlineLanguage(item);
+  title.dir = "auto";
   const byline = make("span","byline",statement(item) ? "Official statement · " + item.source_name : [item.source_name,item.topic].filter(Boolean).join(" · "));
   if (item.cached) byline.append(make("span","archive-label","Cached"));
   const allMedia = reportsAndCoverage(item).flatMap(entry => entry.media || []);
   const medium = allMedia.length ? (allMedia.some(m => m.kind === "video") ? "Video" : allMedia.some(m => m.kind === "image") ? "Image" : "Media") : "";
   if (medium) byline.append(make("span","media-badge",medium));
-  if (item.translated) byline.append(make("span","translation-badge",`MT · ${languageName(item.original_language || item.language)}`));
+  if (item.translated) byline.append(make("span","translation-badge",useOriginal(item)
+    ? "English translation available" : "Auto-translated from " + languageName(item.original_language || item.language)));
   else if (item.language && item.language !== "en") byline.append(make("span","translation-badge",`Original · ${languageName(item.language)}`));
   if (!item.archive && previousVisit && reportsAndCoverage(item).some(entry =>
     followsReport(entry) && Date.parse(entry.first_seen_at || entry.published_at) > previousVisit)) {
@@ -265,7 +279,7 @@ function renderWire() {
   const matches = filterRows();
   const rows = readingView(matches);
   const hasFilters = ["#region-filter","#topic-filter","#source-filter","#sector-filter","#country-filter","#language-filter","#date-filter","#search"].some(s => $(s).value) || state.following || state.mediaOnly;
-  const advancedSelects = $("#advanced-filters").querySelectorAll("select");
+  const advancedSelects = $("#advanced-filters").querySelectorAll("select:not(#headline-language)");
   const active = [...advancedSelects].filter(select => select.value).length + Number(state.following);
   $("#advanced-count").textContent = active ? " (" + active + " active)" : "";
   $("#clear-filter").hidden = !hasFilters;
@@ -292,7 +306,7 @@ function renderWire() {
   $("#mapped-count").textContent = state.showReportPoints
     ? `${mapped.length} of ${areaReports.length} reports have a publisher area on the map.`
     : "News coverage is hidden on the map.";
-  state.globe?.setStories(state.showReportPoints ? mapped : []);
+  state.globe?.setStories(state.showReportPoints ? mapped.map(item => ({...item,displayTitle:headline(item)})) : []);
 }
 function toast(message) {
   const notice = $("#notice");
@@ -383,7 +397,7 @@ function pointPicker(kind, selected, items) {
   const list = make("ol");
   for (const item of items) {
     const row = make("li");
-    const label = kind === "conflict" ? [item.where_description || item.admin1 || item.country,item.conflict_name].filter(Boolean).join(" · ") : item.title;
+    const label = kind === "conflict" ? [item.where_description || item.admin1 || item.country,item.conflict_name].filter(Boolean).join(" · ") : headline(item);
     const date = kind === "conflict" ? conflictDate(item) : fullDate(item.published_at || item.occurred_at);
     const meta = [date,kind === "report" ? item.source_name : "ID " + item.id].join(" · ");
     const link = detailLink(kind,item.id,"");
@@ -413,7 +427,7 @@ function relatedReports(heading, reports) {
   const list = make("ul");
   for (const report of reports) {
     const row = make("li");
-    row.append(detailLink("report",report.id,report.title),make("small","",report.source_name));
+    row.append(detailLink("report",report.id,headline(report)),make("small","",report.source_name));
     list.append(row);
   }
   section.append(list);
@@ -788,7 +802,7 @@ function openStory(item, trigger, updateUrl = true) {
   const coverage = item.location_label || item.region;
   const publication = item.time_basis === "statement_date" ? "Statement date" : item.time_basis === "source_updated" ? "Updated by publisher" : "Published";
   const header = detailHeader(coverage ? "Publisher coverage · " + coverage : "Publisher coverage unspecified",
-    publication + " " + (fullDate(item.published_at) || "time unavailable"),item.title || "Untitled report");
+    publication + " " + (fullDate(item.published_at) || "time unavailable"),headline(item));
   const sources = state.feed.sources.filter(source => source.id === item.source_id || item.edition_ids?.includes(source.id));
   const cached = item.cached || state.failed || sources.some(source => source.status === "stale" || source.status === "unavailable");
   const curated = sources.some(source => source.status === "curated");
@@ -804,25 +818,33 @@ function openStory(item, trigger, updateUrl = true) {
   if (statement(item)) content.append(make("p","translation-note",item.archive
     ? "Archived delegation record. The map shows the country represented."
     : "This headline reflects the issuing authority’s position. The map shows the issuing country."));
-  if (item.language && !item.translated) header.querySelector("h2").lang = item.language;
-  if (item.summary) {
-    const summary = make("p","detail-summary",item.summary);
-    if (item.language && !item.translated) summary.lang = item.language;
+  const originalFirst = useOriginal(item);
+  const heading = header.querySelector("h2");
+  heading.lang = headlineLanguage(item);
+  heading.dir = "auto";
+  const copy = originalFirst ? item.original_summary : item.summary;
+  if (copy) {
+    const summary = make("p","detail-summary",copy);
+    summary.lang = heading.lang;
+    summary.dir = "auto";
     content.append(summary);
   }
   const language = item.original_language || item.language;
-  if (item.translated) {
+  if (item.translated && !originalFirst) {
     const scope = item.original_summary ? "Headline and summary" : "Headline";
     content.append(make("p","translation-note",scope + " machine-translated from " + languageName(language) + ". Verify names and meaning against the original."));
   }
   if (item.original_title || item.original_summary) {
     const original = make("details","original");
-    original.append(make("summary","",`Read original ${languageName(language)} text`));
+    original.append(make("summary","",originalFirst ? "Read automatic English translation" : `Read original ${languageName(language)} text`));
     const text = make("div");
-    if (language) text.lang = language;
+    text.lang = originalFirst ? "en" : language || "und";
     text.dir = "auto";
-    if (item.original_title) text.append(make("h3","",item.original_title));
-    if (item.original_summary) text.append(make("p","",item.original_summary));
+    if (originalFirst) text.append(make("p","translation-note","Machine translation may change names or meaning. Check the original above."));
+    const alternateTitle = originalFirst ? item.title : item.original_title;
+    const alternateSummary = originalFirst ? item.summary : item.original_summary;
+    if (alternateTitle) text.append(make("h3","",alternateTitle));
+    if (alternateSummary) text.append(make("p","",alternateSummary));
     original.append(text);
     content.append(original);
   }
@@ -992,6 +1014,10 @@ for (const tab of document.querySelectorAll(".wire-views button")) {
   tab.addEventListener("click",() => {setView(tab.dataset.view);changedFilters();});
 }
 const advancedFilters = $("#advanced-filters");
+$("#headline-language").addEventListener("change",event => {
+  try { localStorage.setItem(headlineKey,event.target.value); } catch { /* Use this tab's preference. */ }
+  renderWire();
+});
 advancedFilters.addEventListener("keydown",event => {
   if (event.key === "Escape" && advancedFilters.open) {
     advancedFilters.open = false;
